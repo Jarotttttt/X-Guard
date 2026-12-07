@@ -1,0 +1,373 @@
+package com.xguard.app.data.repository
+
+import android.database.sqlite.SQLiteException
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.cash.turbine.test
+import com.xguard.app.core.common.DataError
+import com.xguard.app.core.common.DispatchersProvider
+import com.xguard.app.data.local.dao.IntrusionEventDao
+import com.xguard.app.data.local.database.XGuardDatabase
+import com.xguard.app.data.local.entity.EvidenceFileEntity
+import com.xguard.app.data.local.entity.IntrusionEventEntity
+import com.xguard.app.data.storage.EvidenceStorageManager
+import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EmailStatus
+import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class IntrusionRepositoryImplTest {
+
+    @Rule
+    @JvmField
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var filesDir: File
+    private lateinit var storageManager: EvidenceStorageManager
+    private lateinit var database: XGuardDatabase
+
+    @Before
+    fun setUp() {
+        filesDir = tempFolder.newFolder("files")
+        storageManager = EvidenceStorageManager(filesDir).apply { ensureDirectories() }
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            XGuardDatabase::class.java,
+        )
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun `insertEvent maps SQLiteException to Result failure with DataError Local`() = runTest {
+        val failingDao = object : IntrusionEventDao {
+            override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEventEntity>> =
+                emptyFlow()
+
+            override fun observeEventCount(): Flow<Int> = emptyFlow()
+
+            override fun observeLatestEvent(): Flow<IntrusionEventEntity?> = emptyFlow()
+
+            override fun observeEventById(id: String): Flow<IntrusionEventEntity?> = emptyFlow()
+
+            override suspend fun getEventById(id: String): IntrusionEventEntity? = null
+
+            override suspend fun insertEvent(event: IntrusionEventEntity) {
+                throw SQLiteException("disk full")
+            }
+
+            override suspend fun updateAlarmStatus(id: String, alarmStatus: String) = Unit
+
+            override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long) = Unit
+
+            override suspend fun deleteEventById(id: String) = Unit
+
+            override suspend fun deleteAllEvents() = Unit
+
+            override suspend fun getExpiredEventIds(cutoffMillis: Long): List<String> = emptyList()
+
+            override suspend fun getExpiredPhotoPaths(cutoffMillis: Long): List<String> = emptyList()
+
+            override suspend fun deleteEventsBefore(cutoffMillis: Long): Int = 0
+        }
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = failingDao,
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        val result = repository.insertEvent(createDomainEvent(id = "e1", timestamp = 1_000L))
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue(error is DataError.Local)
+        assertTrue(error?.cause is SQLiteException)
+    }
+
+    @Test
+    fun `deleteAllEvents maps IOException to Result failure with DataError Local`() = runTest {
+        // Passing a regular file as filesDir prevents ensureDirectories() from creating evidence/photos
+        val blockedFilesDir = tempFolder.newFile("not_a_directory")
+        val brokenStorageManager = EvidenceStorageManager(blockedFilesDir)
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = database.intrusionEventDao(),
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = brokenStorageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        val result = repository.deleteAllEvents()
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue(error is DataError.Local)
+        assertTrue(error?.cause is IOException)
+    }
+
+    @Test
+    fun `updateAlarmStatus maps SecurityException to Result failure with DataError Local`() = runTest {
+        val realDao = database.intrusionEventDao()
+        val throwingDao = object : IntrusionEventDao by realDao {
+            override suspend fun updateAlarmStatus(id: String, alarmStatus: String) {
+                throw SecurityException("storage permission denied")
+            }
+        }
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = throwingDao,
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        val result = repository.updateAlarmStatus("e1", AlarmStatus.TRIGGERED)
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull()
+        assertTrue(error is DataError.Local)
+        assertTrue(error?.cause is SecurityException)
+    }
+
+    @Test
+    fun `insertEvent rethrows CancellationException without wrapping`() = runTest {
+        val realDao = database.intrusionEventDao()
+        val cancellingDao = object : IntrusionEventDao by realDao {
+            override suspend fun insertEvent(event: IntrusionEventEntity) {
+                throw CancellationException("job cancelled")
+            }
+        }
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = cancellingDao,
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        var rethrown = false
+        try {
+            repository.insertEvent(createDomainEvent(id = "e1", timestamp = 1_000L))
+        } catch (_: CancellationException) {
+            rethrown = true
+        }
+        assertTrue(rethrown)
+    }
+
+    @Test
+    fun `deleteEvent removes valid physical evidence files before deleting event row`() = runTest {
+        val validEvidenceFile = File(storageManager.evidenceDir, "photos/e1.jpg").apply {
+            writeText("photo-bytes")
+        }
+        val outsideFile = File(filesDir, "outside.txt").apply {
+            writeText("do-not-delete")
+        }
+
+        val realDao = database.intrusionEventDao()
+        var fileExistedWhenRowDeleted: Boolean? = null
+        val recordingDao = object : IntrusionEventDao by realDao {
+            override suspend fun deleteEventById(id: String) {
+                fileExistedWhenRowDeleted = validEvidenceFile.exists()
+                realDao.deleteEventById(id)
+            }
+        }
+        val evidenceFileDao = database.evidenceFileDao()
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = recordingDao,
+            evidenceFileDao = evidenceFileDao,
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        repository.insertEvent(createDomainEvent(id = "e1", timestamp = 1_000L)).getOrThrow()
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity(
+                id = "f-valid",
+                eventId = "e1",
+                filePath = validEvidenceFile.absolutePath,
+                mimeType = "image/jpeg",
+                fileSize = 11L,
+                createdAt = 1_000L,
+            ),
+        )
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity(
+                id = "f-traversal",
+                eventId = "e1",
+                filePath = "../outside.txt",
+                mimeType = "text/plain",
+                fileSize = 13L,
+                createdAt = 1_000L,
+            ),
+        )
+
+        val deleteResult = repository.deleteEvent("e1")
+
+        assertTrue(deleteResult.isSuccess)
+        assertEquals(false, fileExistedWhenRowDeleted)
+        assertFalse(validEvidenceFile.exists())
+        assertTrue(outsideFile.exists())
+        assertNull(realDao.getEventById("e1"))
+        assertTrue(evidenceFileDao.getEvidenceFilesForEvent("e1").isEmpty())
+    }
+
+    @Test
+    fun `deleteExpiredEvents removes expired physical files and preserves events at or after cutoff`() = runTest {
+        val expiredFile = File(storageManager.evidenceDir, "photos/expired.jpg").apply { writeText("old") }
+        val keptFile = File(storageManager.evidenceDir, "photos/kept.jpg").apply { writeText("new") }
+        val evidenceFileDao = database.evidenceFileDao()
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = database.intrusionEventDao(),
+            evidenceFileDao = evidenceFileDao,
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        repository.insertEvent(createDomainEvent(id = "expired", timestamp = 1_000L)).getOrThrow()
+        repository.insertEvent(createDomainEvent(id = "boundary", timestamp = 2_000L)).getOrThrow()
+        repository.insertEvent(createDomainEvent(id = "recent", timestamp = 3_000L)).getOrThrow()
+
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity("f1", "expired", expiredFile.absolutePath, "image/jpeg", 3L, 1_000L),
+        )
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity("f2", "boundary", keptFile.absolutePath, "image/jpeg", 3L, 2_000L),
+        )
+
+        val result = repository.deleteExpiredEvents(cutoffMillis = 2_000L)
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, result.getOrNull())
+        assertFalse(expiredFile.exists())
+        assertTrue(keptFile.exists())
+
+        repository.observeEventsBetween(null, null).test {
+            assertEquals(listOf("recent", "boundary"), awaitItem().map { it.id })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `deleteAllEvents clears evidence files and removes all rows`() = runTest {
+        val photoFile = File(storageManager.evidenceDir, "photos/e1.jpg").apply { writeText("img") }
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = database.intrusionEventDao(),
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        repository.insertEvent(createDomainEvent(id = "e1", timestamp = 1_000L)).getOrThrow()
+        database.evidenceFileDao().insertEvidenceFile(
+            EvidenceFileEntity("f1", "e1", photoFile.absolutePath, "image/jpeg", 3L, 1_000L),
+        )
+
+        val result = repository.deleteAllEvents()
+
+        assertTrue(result.isSuccess)
+        assertFalse(photoFile.exists())
+        assertTrue(File(storageManager.evidenceDir, "photos").isDirectory)
+        assertTrue(File(storageManager.evidenceDir, "exports").isDirectory)
+
+        repository.observeEventCount().test {
+            assertEquals(0, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `repository reads and updates map domain models faithfully`() = runTest {
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = database.intrusionEventDao(),
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+        val event = createDomainEvent(
+            id = "e1",
+            timestamp = 5_000L,
+            alarmStatus = AlarmStatus.FAILED,
+        )
+
+        repository.insertEvent(event).getOrThrow()
+        repository.updateAlarmStatus("e1", AlarmStatus.TRIGGERED).getOrThrow()
+        repository.markSessionEventsUnlocked(sinceTimestamp = 4_000L, unlockedAt = 6_000L).getOrThrow()
+        database.evidenceFileDao().insertEvidenceFile(
+            EvidenceFileEntity("f1", "e1", "photos/e1.jpg", "image/jpeg", 42L, 5_000L),
+        )
+
+        repository.observeLatestEvent().test {
+            val latest = awaitItem()
+            assertEquals("e1", latest?.id)
+            assertEquals(AlarmStatus.TRIGGERED, latest?.alarmStatus)
+            assertEquals(6_000L, latest?.unlockedAfterTimestamp)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        repository.observeEventById("e1").test {
+            val byId = awaitItem()
+            assertEquals("e1", byId?.id)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        val evidenceFiles = repository.getEvidenceFilesForEvent("e1").getOrThrow()
+        assertEquals(1, evidenceFiles.size)
+        assertEquals("f1", evidenceFiles.first().id)
+        assertEquals(42L, evidenceFiles.first().fileSize)
+    }
+
+    private fun testDispatchers(scheduler: TestCoroutineScheduler): DispatchersProvider {
+        val dispatcher = StandardTestDispatcher(scheduler)
+        return object : DispatchersProvider {
+            override val io: CoroutineDispatcher = dispatcher
+            override val default: CoroutineDispatcher = dispatcher
+            override val main: CoroutineDispatcher = dispatcher
+        }
+    }
+
+    private fun createDomainEvent(
+        id: String,
+        timestamp: Long,
+        alarmStatus: AlarmStatus = AlarmStatus.TRIGGERED,
+    ): IntrusionEvent = IntrusionEvent(
+        id = id,
+        timestamp = timestamp,
+        failedAttempts = 3,
+        unlockedAfterTimestamp = null,
+        latitude = null,
+        longitude = null,
+        locationAccuracy = null,
+        locationTimestamp = null,
+        locationSource = null,
+        photoPath = null,
+        photoStatus = PhotoStatus.NOT_ENABLED,
+        alarmStatus = alarmStatus,
+        emailStatus = EmailStatus.NOT_CONFIGURED,
+    )
+}
