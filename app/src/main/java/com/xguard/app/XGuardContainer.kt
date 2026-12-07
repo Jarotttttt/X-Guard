@@ -32,7 +32,10 @@ import com.xguard.app.domain.usecase.ResolveProtectionStateUseCase
 import com.xguard.app.domain.usecase.RunRetentionCleanupUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.feature.dashboard.DashboardViewModel
+import com.xguard.app.feature.event_detail.EventDetailViewModel
+import com.xguard.app.feature.history.HistoryViewModel
 import com.xguard.app.feature.onboarding.OnboardingViewModel
+import com.xguard.app.feature.settings.SettingsViewModel
 import com.xguard.app.service.admin.AndroidDeviceAdminController
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.AndroidSecurityAlarmService
@@ -199,6 +202,43 @@ class XGuardContainer(
                     settingsRepository = settingsRepository,
                     intrusionRepository = intrusionRepository,
                     resolveProtectionStateUseCase = resolveProtectionStateUseCase,
+                    deviceAdminController = deviceAdminController,
+                    notificationPermissionChecker = notificationPermissionChecker,
+                )
+            }
+        }
+    }
+
+    val historyViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                HistoryViewModel(
+                    getHistoryUseCase = getHistoryUseCase,
+                )
+            }
+        }
+    }
+
+    fun eventDetailViewModelFactory(eventId: String): ViewModelProvider.Factory =
+        viewModelFactory {
+            initializer {
+                EventDetailViewModel(
+                    eventId = eventId,
+                    intrusionRepository = intrusionRepository,
+                    deleteEventUseCase = deleteEventUseCase,
+                )
+            }
+        }
+
+    val settingsViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    settingsRepository = settingsRepository,
+                    deleteAllDataUseCase = deleteAllDataUseCase,
+                    testSecurityAlarmUseCase = testSecurityAlarmUseCase,
+                    notificationChannelManager = notificationChannelManager,
+                    retentionScheduler = retentionScheduler,
                     deviceAdminController = deviceAdminController,
                     notificationPermissionChecker = notificationPermissionChecker,
                 )
