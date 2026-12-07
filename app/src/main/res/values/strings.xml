@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">X-Guard</string>
+    <string name="notification_channel_alarm_name">Alarm Keamanan X-Guard</string>
+    <string name="notification_channel_alarm_description">Peringatan lokal ketika percobaan autentikasi gagal mencapai batas yang ditentukan.</string>
+    <string name="notification_alarm_public_title">Peringatan Keamanan X-Guard</string>
+    <plurals name="notification_alarm_security_body">
+        <item quantity="one">Terdeteksi %1$d percobaan autentikasi gagal pada perangkat ini.</item>
+        <item quantity="other">Terdeteksi %1$d percobaan autentikasi gagal pada perangkat ini.</item>
+    </plurals>
+    <string name="notification_alarm_test_title">Uji Alarm Keamanan X-Guard</string>
+    <string name="notification_alarm_test_body">Ini adalah notifikasi uji untuk memastikan saluran alarm keamanan X-Guard berfungsi.</string>
 </resources>
