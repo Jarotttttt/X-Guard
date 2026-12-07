@@ -194,6 +194,99 @@ class XGuardDeviceAdminReceiverTest {
     }
 
     @Test
+    fun `serializes concurrent onPasswordFailed and immediate onPasswordSucceeded so unlocked timestamp and session reset stay consistent`() {
+        app.settingsRepo.current = SecuritySettings(
+            protectionEnabled = true,
+            attemptThreshold = 1,
+            alarmEnabled = true,
+        )
+        app.adminController.failedAttempts = 1
+        app.intrusionRepo.insertDelayMillis = 200L
+
+        val failReceiver = XGuardDeviceAdminReceiver()
+        val successReceiver = XGuardDeviceAdminReceiver()
+        dispatchViaBroadcast(failReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
+        dispatchViaBroadcast(successReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_SUCCEEDED))
+
+        val failPending = shadowOf(failReceiver).originalPendingResult
+        val successPending = shadowOf(successReceiver).originalPendingResult
+        assertNotNull(failPending)
+        assertNotNull(successPending)
+
+        app.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(shadowOf(failPending).future.isDone)
+        assertTrue(shadowOf(successPending).future.isDone)
+        assertEquals(0, app.settingsRepo.current.sessionFailedAttempts)
+        assertEquals(null, app.settingsRepo.current.sessionStartedAt)
+        val persistedEvent = app.intrusionRepo.storedEvents.values.single()
+        assertNotNull(persistedEvent.unlockedAfterTimestamp)
+        assertEquals(AlarmStatus.TRIGGERED, persistedEvent.alarmStatus)
+    }
+
+    @Test
+    fun `serializes concurrent onPasswordFailed broadcasts on dpmCount 0 fallback without losing increments`() {
+        app.settingsRepo.current = SecuritySettings(
+            protectionEnabled = true,
+            attemptThreshold = 3,
+            sessionFailedAttempts = 0,
+        )
+        app.adminController.failedAttempts = 0
+        app.settingsRepo.recordDelayMillis = 100L
+
+        val firstReceiver = XGuardDeviceAdminReceiver()
+        val secondReceiver = XGuardDeviceAdminReceiver()
+        dispatchViaBroadcast(firstReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
+        dispatchViaBroadcast(secondReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
+
+        val firstPending = shadowOf(firstReceiver).originalPendingResult
+        val secondPending = shadowOf(secondReceiver).originalPendingResult
+        assertNotNull(firstPending)
+        assertNotNull(secondPending)
+
+        app.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(shadowOf(firstPending).future.isDone)
+        assertTrue(shadowOf(secondPending).future.isDone)
+        assertEquals(listOf(1, 2), app.settingsRepo.recordedAttemptCounts)
+        assertEquals(2, app.settingsRepo.current.sessionFailedAttempts)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `queued waiter waiting on mutex still honors its PendingResult timeout`() {
+        app.settingsRepo.delayMillis = 15_000L
+        app.settingsRepo.current = SecuritySettings(
+            protectionEnabled = true,
+            attemptThreshold = 1,
+        )
+
+        val failReceiver = XGuardDeviceAdminReceiver()
+        val successReceiver = XGuardDeviceAdminReceiver()
+        dispatchViaBroadcast(failReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
+        dispatchViaBroadcast(successReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_SUCCEEDED))
+
+        val failPending = shadowOf(failReceiver).originalPendingResult
+        val successPending = shadowOf(successReceiver).originalPendingResult
+        assertNotNull(failPending)
+        assertNotNull(successPending)
+
+        app.testDispatcher.scheduler.advanceTimeBy(4_999L)
+        app.testDispatcher.scheduler.runCurrent()
+        assertFalse(shadowOf(successPending).future.isDone)
+        assertFalse(shadowOf(failPending).future.isDone)
+
+        app.testDispatcher.scheduler.advanceTimeBy(1L)
+        app.testDispatcher.scheduler.runCurrent()
+        assertTrue(shadowOf(successPending).future.isDone)
+        assertFalse(shadowOf(failPending).future.isDone)
+
+        app.testDispatcher.scheduler.advanceTimeBy(3_000L)
+        app.testDispatcher.scheduler.runCurrent()
+        assertTrue(shadowOf(failPending).future.isDone)
+    }
+
+    @Test
     fun `returns cleanly without goAsync when applicationContext is not XGuardContainerProvider`() {
         val plainApp = Application()
         val nonProviderContext = object : ContextWrapper(app) {
@@ -330,7 +423,9 @@ class XGuardDeviceAdminReceiverTest {
     class StubSettingsRepository : SettingsRepository {
         var current: SecuritySettings = SecuritySettings()
         var delayMillis: Long = 0L
+        var recordDelayMillis: Long = 0L
         var throwError: Throwable? = null
+        val recordedAttemptCounts = mutableListOf<Int>()
         private val state = MutableStateFlow(current)
 
         override val settings: Flow<SecuritySettings> = state
@@ -351,6 +446,10 @@ class XGuardDeviceAdminReceiverTest {
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
+            if (recordDelayMillis > 0L) {
+                delay(recordDelayMillis)
+            }
+            recordedAttemptCounts.add(attemptCount)
             current = current.copy(
                 sessionFailedAttempts = attemptCount,
                 sessionStartedAt = current.sessionStartedAt ?: timestamp,
@@ -373,6 +472,7 @@ class XGuardDeviceAdminReceiverTest {
     }
 
     class StubIntrusionRepository : IntrusionRepository {
+        var insertDelayMillis: Long = 0L
         val insertedEvents = mutableListOf<IntrusionEvent>()
         val storedEvents = linkedMapOf<String, IntrusionEvent>()
         val markUnlockedCalls = mutableListOf<Pair<Long, Long>>()
@@ -385,6 +485,9 @@ class XGuardDeviceAdminReceiverTest {
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(storedEvents[id])
 
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> {
+            if (insertDelayMillis > 0L) {
+                delay(insertDelayMillis)
+            }
             insertedEvents.add(event)
             storedEvents[event.id] = event
             return Result.success(Unit)
@@ -399,6 +502,11 @@ class XGuardDeviceAdminReceiverTest {
 
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> {
             markUnlockedCalls.add(sinceTimestamp to unlockedAt)
+            storedEvents.entries.forEach { (id, event) ->
+                if (event.timestamp >= sinceTimestamp && event.unlockedAfterTimestamp == null) {
+                    storedEvents[id] = event.copy(unlockedAfterTimestamp = unlockedAt)
+                }
+            }
             return Result.success(Unit)
         }
 

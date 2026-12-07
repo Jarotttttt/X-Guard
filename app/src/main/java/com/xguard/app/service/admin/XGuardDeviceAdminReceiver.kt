@@ -10,6 +10,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 
 interface XGuardContainerProvider {
@@ -68,7 +70,11 @@ class XGuardDeviceAdminReceiver : DeviceAdminReceiver() {
             val job = provider.applicationScope.launch(provider.dispatchers.io) {
                 try {
                     withTimeout(timeoutMs) {
-                        block(provider)
+                        // Serialize lockscreen auth broadcasts so failed/succeeded pipelines
+                        // never interleave DataStore session state and Room event writes.
+                        authEventMutex.withLock {
+                            block(provider)
+                        }
                     }
                 } catch (cancellationException: CancellationException) {
                     throw cancellationException
@@ -88,5 +94,6 @@ class XGuardDeviceAdminReceiver : DeviceAdminReceiver() {
     private companion object {
         const val FAILED_AUTH_TIMEOUT_MS = 8_000L
         const val SUCCEEDED_AUTH_TIMEOUT_MS = 5_000L
+        val authEventMutex = Mutex()
     }
 }
