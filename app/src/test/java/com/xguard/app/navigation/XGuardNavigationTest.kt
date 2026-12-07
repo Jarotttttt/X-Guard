@@ -317,6 +317,51 @@ class XGuardNavigationTest {
         }
     }
 
+    @Test
+    fun `Settings ringtone picker delivers result across Activity recreation without losing callback`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Nada Alarm")
+
+        var launchedPickerIntent: Intent? = null
+        composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val startedPicker = shadowOf(activity).nextStartedActivityForResult
+            assertNotNull(startedPicker)
+            assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
+            launchedPickerIntent = startedPicker.intent
+        }
+
+        scenario?.recreate()
+        composeTestRule.waitUntilTextDisplayed("Nada Alarm")
+
+        val expectedUri = "content://settings/system/alarm_alert_after_recreate"
+        scenario?.onActivity { activity ->
+            val resultData = Intent().apply {
+                putExtra(
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    expectedUri.toUri(),
+                )
+            }
+            shadowOf(activity).receiveResult(
+                requireNotNull(launchedPickerIntent),
+                Activity.RESULT_OK,
+                resultData,
+            )
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Nada alarm dan saluran notifikasi berhasil diperbarui.")
+        val updatedSettings = runBlocking {
+            app.container.settingsRepository.getCurrentSettings().getOrThrow()
+        }
+        assertEquals(expectedUri, updatedSettings.alarmSoundUri)
+    }
+
     private fun completeOnboardingFlow() {
         composeTestRule.waitUntilTextDisplayed("Cara Kerja & Persetujuan Privasi")
         composeTestRule.onNodeWithText("Saya memahami batasan sistem di atas", substring = true)

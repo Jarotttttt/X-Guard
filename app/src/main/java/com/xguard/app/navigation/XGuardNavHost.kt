@@ -31,9 +31,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,6 +67,7 @@ import com.xguard.app.feature.settings.SettingsScreen
 import com.xguard.app.feature.settings.SettingsViewModel
 import com.xguard.app.feature.settings.createChannelNotificationSettingsIntent
 import com.xguard.app.feature.settings.createRingtonePickerIntent
+import com.xguard.app.service.admin.DeviceAdminController
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -107,58 +107,6 @@ fun XGuardNavHost(
     val eventDeleteErrorText = stringResource(R.string.event_detail_feedback_delete_failed)
     val adminExplanation = stringResource(R.string.device_admin_activation_explanation)
     val ringtonePickerTitle = stringResource(R.string.settings_alarm_sound_picker_title)
-
-    var pendingReadinessRefresh by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var pendingRingtoneSelected by remember { mutableStateOf<((String?) -> Unit)?>(null) }
-
-    val deviceAdminLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        pendingReadinessRefresh?.invoke()
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) {
-        pendingReadinessRefresh?.invoke()
-    }
-
-    val ringtonePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val pickedUri = result.data?.let { data ->
-                IntentCompat.getParcelableExtra(
-                    data,
-                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
-                    Uri::class.java,
-                )
-            }
-            pendingRingtoneSelected?.invoke(pickedUri?.toString())
-        }
-    }
-
-    val requestDeviceAdmin: (() -> Unit) -> Unit = { onRefresh ->
-        pendingReadinessRefresh = onRefresh
-        val intent = container.deviceAdminController.createActivateAdminIntent(adminExplanation)
-        runCatching { deviceAdminLauncher.launch(intent) }
-    }
-
-    val requestNotificationPermission: (() -> Unit) -> Unit = { onRefresh ->
-        pendingReadinessRefresh = onRefresh
-        val needsRuntimePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
-        if (needsRuntimePrompt) {
-            runCatching {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        } else {
-            openAppNotificationSettings(context)
-        }
-    }
 
     LaunchedEffect(resolvedOnboarding, currentRoute) {
         if (!resolvedOnboarding && currentRoute != null && currentRoute != XGuardRoutes.ONBOARDING) {
@@ -217,6 +165,14 @@ fun XGuardNavHost(
                     factory = container.onboardingViewModelFactory,
                 )
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val requestDeviceAdmin = rememberDeviceAdminLauncher(
+                    deviceAdminController = container.deviceAdminController,
+                    explanation = adminExplanation,
+                    onResult = viewModel::refreshReadiness,
+                )
+                val requestNotificationPermission = rememberNotificationPermissionLauncher(
+                    onResult = viewModel::refreshReadiness,
+                )
 
                 LaunchedEffect(viewModel) {
                     viewModel.effects.collect { effect ->
@@ -232,10 +188,8 @@ fun XGuardNavHost(
                     onConsentChanged = viewModel::onConsentChanged,
                     onNextStep = viewModel::onNextStep,
                     onPreviousStep = viewModel::onPreviousStep,
-                    onRequestDeviceAdmin = { requestDeviceAdmin(viewModel::refreshReadiness) },
-                    onRequestNotificationPermission = {
-                        requestNotificationPermission(viewModel::refreshReadiness)
-                    },
+                    onRequestDeviceAdmin = requestDeviceAdmin,
+                    onRequestNotificationPermission = requestNotificationPermission,
                     onTestAlarm = viewModel::onTestAlarm,
                     onRefreshReadiness = viewModel::refreshReadiness,
                     onCompleteOnboarding = viewModel::completeOnboarding,
@@ -248,16 +202,23 @@ fun XGuardNavHost(
                     factory = container.dashboardViewModelFactory,
                 )
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val requestDeviceAdmin = rememberDeviceAdminLauncher(
+                    deviceAdminController = container.deviceAdminController,
+                    explanation = adminExplanation,
+                    onResult = viewModel::refreshReadiness,
+                )
+                val requestNotificationPermission = rememberNotificationPermissionLauncher(
+                    onResult = viewModel::refreshReadiness,
+                )
 
                 LaunchedEffect(viewModel) {
                     viewModel.effects.collect { effect ->
                         when (effect) {
-                            DashboardEffect.RequestDeviceAdminActivation ->
-                                requestDeviceAdmin(viewModel::refreshReadiness)
+                            DashboardEffect.RequestDeviceAdminActivation -> requestDeviceAdmin()
                             DashboardEffect.OpenLockScreenSettings ->
                                 openSecuritySettings(context)
                             DashboardEffect.RequestNotificationPermission ->
-                                requestNotificationPermission(viewModel::refreshReadiness)
+                                requestNotificationPermission()
                             is DashboardEffect.NavigateToEventDetail ->
                                 navController.navigate(XGuardRoutes.eventDetail(effect.eventId)) {
                                     launchSingleTop = true
@@ -337,14 +298,25 @@ fun XGuardNavHost(
                     factory = container.settingsViewModelFactory,
                 )
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val requestDeviceAdmin = rememberDeviceAdminLauncher(
+                    deviceAdminController = container.deviceAdminController,
+                    explanation = adminExplanation,
+                    onResult = viewModel::refreshReadiness,
+                )
+                val requestNotificationPermission = rememberNotificationPermissionLauncher(
+                    onResult = viewModel::refreshReadiness,
+                )
+                val launchRingtonePicker = rememberRingtonePickerLauncher(
+                    pickerTitle = ringtonePickerTitle,
+                    onSoundSelected = viewModel::onAlarmSoundSelected,
+                )
 
                 LaunchedEffect(viewModel) {
                     viewModel.effects.collect { effect ->
                         when (effect) {
-                            SettingsEffect.RequestDeviceAdminActivation ->
-                                requestDeviceAdmin(viewModel::refreshReadiness)
+                            SettingsEffect.RequestDeviceAdminActivation -> requestDeviceAdmin()
                             SettingsEffect.RequestNotificationPermission ->
-                                requestNotificationPermission(viewModel::refreshReadiness)
+                                requestNotificationPermission()
                             SettingsEffect.OpenChannelSettings -> {
                                 val currentState = viewModel.uiState.value
                                 val channelId = container.notificationChannelManager.ensureChannel(
@@ -353,14 +325,8 @@ fun XGuardNavHost(
                                 )
                                 openChannelNotificationSettings(context, channelId)
                             }
-                            is SettingsEffect.LaunchRingtonePicker -> {
-                                pendingRingtoneSelected = viewModel::onAlarmSoundSelected
-                                val pickerIntent = createRingtonePickerIntent(
-                                    currentSoundUri = effect.currentSoundUri,
-                                    pickerTitle = ringtonePickerTitle,
-                                )
-                                runCatching { ringtonePickerLauncher.launch(pickerIntent) }
-                            }
+                            is SettingsEffect.LaunchRingtonePicker ->
+                                launchRingtonePicker(effect.currentSoundUri)
                             SettingsEffect.NavigateToOnboarding ->
                                 navigateToRoot(navController, XGuardRoutes.ONBOARDING)
                         }
@@ -385,6 +351,78 @@ fun XGuardNavHost(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun rememberDeviceAdminLauncher(
+    deviceAdminController: DeviceAdminController,
+    explanation: String,
+    onResult: () -> Unit,
+): () -> Unit {
+    val latestOnResult by rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        latestOnResult()
+    }
+    return {
+        val intent = deviceAdminController.createActivateAdminIntent(explanation)
+        runCatching { launcher.launch(intent) }
+    }
+}
+
+@Composable
+private fun rememberNotificationPermissionLauncher(
+    onResult: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val latestOnResult by rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        latestOnResult()
+    }
+    return {
+        val needsRuntimePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsRuntimePrompt) {
+            runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        } else {
+            openAppNotificationSettings(context)
+        }
+    }
+}
+
+@Composable
+private fun rememberRingtonePickerLauncher(
+    pickerTitle: String,
+    onSoundSelected: (String?) -> Unit,
+): (String?) -> Unit {
+    val latestOnSoundSelected by rememberUpdatedState(onSoundSelected)
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pickedUri = result.data?.let { data ->
+                IntentCompat.getParcelableExtra(
+                    data,
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    Uri::class.java,
+                )
+            }
+            latestOnSoundSelected(pickedUri?.toString())
+        }
+    }
+    return { currentSoundUri ->
+        val pickerIntent = createRingtonePickerIntent(
+            currentSoundUri = currentSoundUri,
+            pickerTitle = pickerTitle,
+        )
+        runCatching { launcher.launch(pickerIntent) }
     }
 }
 
