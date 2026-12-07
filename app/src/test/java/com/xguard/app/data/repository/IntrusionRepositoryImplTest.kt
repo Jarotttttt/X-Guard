@@ -238,6 +238,49 @@ class IntrusionRepositoryImplTest {
     }
 
     @Test
+    fun `deleteEvent skips corrupted evidence path and still deletes valid files and event row`() = runTest {
+        val validEvidenceFile = File(storageManager.evidenceDir, "photos/e2.jpg").apply {
+            writeText("photo-bytes")
+        }
+        val realDao = database.intrusionEventDao()
+        val evidenceFileDao = database.evidenceFileDao()
+        val repository = IntrusionRepositoryImpl(
+            intrusionEventDao = realDao,
+            evidenceFileDao = evidenceFileDao,
+            storageManager = storageManager,
+            dispatchers = testDispatchers(testScheduler),
+        )
+
+        repository.insertEvent(createDomainEvent(id = "e2", timestamp = 1_000L)).getOrThrow()
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity(
+                id = "f-corrupt",
+                eventId = "e2",
+                filePath = "\u0000invalid",
+                mimeType = "image/jpeg",
+                fileSize = 0L,
+                createdAt = 1_000L,
+            ),
+        )
+        evidenceFileDao.insertEvidenceFile(
+            EvidenceFileEntity(
+                id = "f-valid-2",
+                eventId = "e2",
+                filePath = validEvidenceFile.absolutePath,
+                mimeType = "image/jpeg",
+                fileSize = 11L,
+                createdAt = 1_000L,
+            ),
+        )
+
+        val deleteResult = repository.deleteEvent("e2")
+
+        assertTrue(deleteResult.isSuccess)
+        assertFalse(validEvidenceFile.exists())
+        assertNull(realDao.getEventById("e2"))
+    }
+
+    @Test
     fun `deleteExpiredEvents removes expired physical files and preserves events at or after cutoff`() = runTest {
         val expiredFile = File(storageManager.evidenceDir, "photos/expired.jpg").apply { writeText("old") }
         val keptFile = File(storageManager.evidenceDir, "photos/kept.jpg").apply { writeText("new") }

@@ -87,6 +87,18 @@ class EvidenceStorageManagerTest {
     }
 
     @Test
+    fun `deleteFileSafely returns false on invalid path characters without throwing`() {
+        storageManager.ensureDirectories()
+        val existingFile = File(storageManager.evidenceDir, "photos/keep.jpg").apply {
+            writeText("keep")
+        }
+
+        assertFalse(storageManager.deleteFileSafely("\u0000invalid"))
+        assertFalse(storageManager.deleteFileSafely("photos/bad\u0000name.jpg"))
+        assertTrue(existingFile.exists())
+    }
+
+    @Test
     fun `clearAllEvidence deletes all files and recreates empty directory structure`() {
         storageManager.ensureDirectories()
         val photoFile = File(storageManager.evidenceDir, "photos/p1.jpg").apply { writeText("1") }

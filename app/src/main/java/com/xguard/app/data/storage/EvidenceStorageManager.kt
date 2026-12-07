@@ -27,10 +27,13 @@ class EvidenceStorageManager(filesDir: File) {
         val candidate = if (rawFile.isAbsolute) rawFile else File(evidenceDir, filePath)
 
         val rootPath = evidenceDir.canonicalFile.toPath()
-        val candidateCanonical = candidate.canonicalFile
-        val candidatePath = try {
-            candidateCanonical.toPath()
+        val (candidateCanonical, candidatePath) = try {
+            candidate.toPath()
+            val canonical = candidate.canonicalFile
+            canonical to canonical.toPath()
         } catch (_: InvalidPathException) {
+            return false
+        } catch (_: IOException) {
             return false
         }
 
