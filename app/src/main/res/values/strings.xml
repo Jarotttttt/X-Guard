@@ -198,4 +198,11 @@
     <string name="settings_feedback_admin_deactivated">Device Administrator telah dinonaktifkan. Aplikasi kini siap di-uninstall jika diperlukan.</string>
     <string name="settings_feedback_admin_deactivate_failed">Device Administrator sudah tidak aktif atau tidak dapat dinonaktifkan.</string>
     <string name="settings_feedback_alarm_sound_updated">Nada alarm dan saluran notifikasi berhasil diperbarui.</string>
+
+    <!-- Navigation & General Feedback -->
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_settings">Pengaturan</string>
+    <string name="dashboard_feedback_save_failed">Gagal menyimpan pengaturan perlindungan. Silakan coba lagi.</string>
+    <string name="event_detail_feedback_delete_failed">Gagal menghapus catatan kejadian. Silakan coba lagi.</string>
 </resources>

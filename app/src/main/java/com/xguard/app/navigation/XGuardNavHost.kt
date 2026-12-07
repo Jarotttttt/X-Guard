@@ -1,0 +1,501 @@
+package com.xguard.app.navigation
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.xguard.app.R
+import com.xguard.app.XGuardContainer
+import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.feature.dashboard.DashboardEffect
+import com.xguard.app.feature.dashboard.DashboardScreen
+import com.xguard.app.feature.dashboard.DashboardViewModel
+import com.xguard.app.feature.event_detail.EventDetailEffect
+import com.xguard.app.feature.event_detail.EventDetailScreen
+import com.xguard.app.feature.event_detail.EventDetailViewModel
+import com.xguard.app.feature.history.HistoryEffect
+import com.xguard.app.feature.history.HistoryScreen
+import com.xguard.app.feature.history.HistoryViewModel
+import com.xguard.app.feature.onboarding.OnboardingEffect
+import com.xguard.app.feature.onboarding.OnboardingScreen
+import com.xguard.app.feature.onboarding.OnboardingViewModel
+import com.xguard.app.feature.settings.SettingsEffect
+import com.xguard.app.feature.settings.SettingsScreen
+import com.xguard.app.feature.settings.SettingsViewModel
+import com.xguard.app.feature.settings.createChannelNotificationSettingsIntent
+import com.xguard.app.feature.settings.createRingtonePickerIntent
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+fun XGuardNavHost(
+    container: XGuardContainer,
+    pendingEventId: String?,
+    onPendingEventIdConsumed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onboardingCompleted by remember(container) {
+        container.settingsRepository.settings
+            .map<SecuritySettings, Boolean?> { it.onboardingCompleted }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+
+    val resolvedOnboarding = onboardingCompleted
+    if (resolvedOnboarding == null) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {}
+        return
+    }
+
+    val context = LocalContext.current
+    val navController = rememberNavController()
+    val startDestination = remember {
+        if (resolvedOnboarding) XGuardRoutes.DASHBOARD else XGuardRoutes.ONBOARDING
+    }
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val activeTopLevel = TopLevelDestination.fromRoute(currentRoute)
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val dashboardSaveErrorText = stringResource(R.string.dashboard_feedback_save_failed)
+    val eventDeleteErrorText = stringResource(R.string.event_detail_feedback_delete_failed)
+    val adminExplanation = stringResource(R.string.device_admin_activation_explanation)
+    val ringtonePickerTitle = stringResource(R.string.settings_alarm_sound_picker_title)
+
+    var pendingReadinessRefresh by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingRingtoneSelected by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+
+    val deviceAdminLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        pendingReadinessRefresh?.invoke()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        pendingReadinessRefresh?.invoke()
+    }
+
+    val ringtonePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val pickedUri = result.data?.let { data ->
+                IntentCompat.getParcelableExtra(
+                    data,
+                    RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+                    Uri::class.java,
+                )
+            }
+            pendingRingtoneSelected?.invoke(pickedUri?.toString())
+        }
+    }
+
+    val requestDeviceAdmin: (() -> Unit) -> Unit = { onRefresh ->
+        pendingReadinessRefresh = onRefresh
+        val intent = container.deviceAdminController.createActivateAdminIntent(adminExplanation)
+        runCatching { deviceAdminLauncher.launch(intent) }
+    }
+
+    val requestNotificationPermission: (() -> Unit) -> Unit = { onRefresh ->
+        pendingReadinessRefresh = onRefresh
+        val needsRuntimePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsRuntimePrompt) {
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            openAppNotificationSettings(context)
+        }
+    }
+
+    LaunchedEffect(resolvedOnboarding, currentRoute) {
+        if (!resolvedOnboarding && currentRoute != null && currentRoute != XGuardRoutes.ONBOARDING) {
+            navigateToRoot(navController, XGuardRoutes.ONBOARDING)
+        } else if (resolvedOnboarding && currentRoute == XGuardRoutes.ONBOARDING) {
+            navigateToRoot(navController, XGuardRoutes.DASHBOARD)
+        }
+    }
+
+    LaunchedEffect(resolvedOnboarding, pendingEventId, currentRoute) {
+        val eventId = pendingEventId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (resolvedOnboarding && currentRoute != null && currentRoute != XGuardRoutes.ONBOARDING) {
+            navController.navigate(XGuardRoutes.eventDetail(eventId)) {
+                popUpTo(XGuardRoutes.DASHBOARD) {
+                    inclusive = false
+                }
+                launchSingleTop = true
+            }
+            onPendingEventIdConsumed()
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            if (activeTopLevel != null) {
+                XGuardBottomBar(
+                    currentDestination = activeTopLevel,
+                    onNavigate = { destination ->
+                        if (currentRoute != destination.route) {
+                            navController.navigate(destination.route) {
+                                popUpTo(XGuardRoutes.DASHBOARD) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                )
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+        ) {
+            composable(route = XGuardRoutes.ONBOARDING) {
+                val viewModel: OnboardingViewModel = viewModel(
+                    factory = container.onboardingViewModelFactory,
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(viewModel) {
+                    viewModel.effects.collect { effect ->
+                        when (effect) {
+                            OnboardingEffect.NavigateToDashboard ->
+                                navigateToRoot(navController, XGuardRoutes.DASHBOARD)
+                        }
+                    }
+                }
+
+                OnboardingScreen(
+                    state = state,
+                    onConsentChanged = viewModel::onConsentChanged,
+                    onNextStep = viewModel::onNextStep,
+                    onPreviousStep = viewModel::onPreviousStep,
+                    onRequestDeviceAdmin = { requestDeviceAdmin(viewModel::refreshReadiness) },
+                    onRequestNotificationPermission = {
+                        requestNotificationPermission(viewModel::refreshReadiness)
+                    },
+                    onTestAlarm = viewModel::onTestAlarm,
+                    onRefreshReadiness = viewModel::refreshReadiness,
+                    onCompleteOnboarding = viewModel::completeOnboarding,
+                    onOpenLockScreenSettings = { openSecuritySettings(context) },
+                )
+            }
+
+            composable(route = XGuardRoutes.DASHBOARD) {
+                val viewModel: DashboardViewModel = viewModel(
+                    factory = container.dashboardViewModelFactory,
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(viewModel) {
+                    viewModel.effects.collect { effect ->
+                        when (effect) {
+                            DashboardEffect.RequestDeviceAdminActivation ->
+                                requestDeviceAdmin(viewModel::refreshReadiness)
+                            DashboardEffect.OpenLockScreenSettings ->
+                                openSecuritySettings(context)
+                            DashboardEffect.RequestNotificationPermission ->
+                                requestNotificationPermission(viewModel::refreshReadiness)
+                            is DashboardEffect.NavigateToEventDetail ->
+                                navController.navigate(XGuardRoutes.eventDetail(effect.eventId)) {
+                                    launchSingleTop = true
+                                }
+                            DashboardEffect.ShowSaveError ->
+                                snackbarHostState.showSnackbar(dashboardSaveErrorText)
+                        }
+                    }
+                }
+
+                DashboardScreen(
+                    state = state,
+                    onToggleProtection = viewModel::onToggleProtection,
+                    onFixIssue = viewModel::onFixIssue,
+                    onLatestEventClick = viewModel::onLatestEventClick,
+                    onRefreshReadiness = viewModel::refreshReadiness,
+                )
+            }
+
+            composable(route = XGuardRoutes.HISTORY) {
+                val viewModel: HistoryViewModel = viewModel(
+                    factory = container.historyViewModelFactory,
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(viewModel) {
+                    viewModel.effects.collect { effect ->
+                        when (effect) {
+                            is HistoryEffect.NavigateToEventDetail ->
+                                navController.navigate(XGuardRoutes.eventDetail(effect.eventId)) {
+                                    launchSingleTop = true
+                                }
+                        }
+                    }
+                }
+
+                HistoryScreen(
+                    state = state,
+                    onSelectFilter = viewModel::onSelectFilter,
+                    onEventClick = viewModel::onEventClick,
+                )
+            }
+
+            composable(
+                route = XGuardRoutes.EVENT_DETAIL_PATTERN,
+                arguments = listOf(
+                    navArgument(XGuardRoutes.EVENT_ID_ARG) {
+                        type = NavType.StringType
+                    },
+                ),
+            ) { backStackEntry ->
+                val eventId = backStackEntry.arguments?.getString(XGuardRoutes.EVENT_ID_ARG).orEmpty()
+                val viewModel: EventDetailViewModel = viewModel(
+                    factory = container.eventDetailViewModelFactory(eventId),
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(viewModel) {
+                    viewModel.effects.collect { effect ->
+                        when (effect) {
+                            EventDetailEffect.NavigateBack -> popBackOrDashboard(navController)
+                            EventDetailEffect.ShowDeleteError ->
+                                snackbarHostState.showSnackbar(eventDeleteErrorText)
+                        }
+                    }
+                }
+
+                EventDetailScreen(
+                    state = state,
+                    onBack = { popBackOrDashboard(navController) },
+                    onDeleteConfirmed = viewModel::onDeleteConfirmed,
+                )
+            }
+
+            composable(route = XGuardRoutes.SETTINGS) {
+                val viewModel: SettingsViewModel = viewModel(
+                    factory = container.settingsViewModelFactory,
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(viewModel) {
+                    viewModel.effects.collect { effect ->
+                        when (effect) {
+                            SettingsEffect.RequestDeviceAdminActivation ->
+                                requestDeviceAdmin(viewModel::refreshReadiness)
+                            SettingsEffect.RequestNotificationPermission ->
+                                requestNotificationPermission(viewModel::refreshReadiness)
+                            SettingsEffect.OpenChannelSettings -> {
+                                val currentState = viewModel.uiState.value
+                                val channelId = container.notificationChannelManager.ensureChannel(
+                                    version = currentState.alarmChannelVersion,
+                                    soundUri = currentState.alarmSoundUri,
+                                )
+                                openChannelNotificationSettings(context, channelId)
+                            }
+                            is SettingsEffect.LaunchRingtonePicker -> {
+                                pendingRingtoneSelected = viewModel::onAlarmSoundSelected
+                                val pickerIntent = createRingtonePickerIntent(
+                                    currentSoundUri = effect.currentSoundUri,
+                                    pickerTitle = ringtonePickerTitle,
+                                )
+                                runCatching { ringtonePickerLauncher.launch(pickerIntent) }
+                            }
+                            SettingsEffect.NavigateToOnboarding ->
+                                navigateToRoot(navController, XGuardRoutes.ONBOARDING)
+                        }
+                    }
+                }
+
+                SettingsScreen(
+                    state = state,
+                    onProtectionToggled = viewModel::onProtectionToggled,
+                    onThresholdChanged = viewModel::onThresholdChanged,
+                    onActivateDeviceAdmin = viewModel::onActivateDeviceAdmin,
+                    onDeactivateDeviceAdmin = viewModel::onDeactivateDeviceAdmin,
+                    onRetentionDaysSelected = viewModel::onRetentionDaysSelected,
+                    onAlarmToggled = viewModel::onAlarmToggled,
+                    onSelectAlarmSound = viewModel::onSelectAlarmSound,
+                    onTestAlarm = viewModel::onTestAlarm,
+                    onOpenChannelSettings = viewModel::onOpenChannelSettings,
+                    onRequestNotificationPermission = viewModel::onRequestNotificationPermission,
+                    onDeleteAllConfirmed = viewModel::onDeleteAllConfirmed,
+                    onRefreshReadiness = viewModel::refreshReadiness,
+                    onOpenLockScreenSettings = { openSecuritySettings(context) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun XGuardBottomBar(
+    currentDestination: TopLevelDestination,
+    onNavigate: (TopLevelDestination) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            TopLevelDestination.entries.forEach { destination ->
+                val selected = destination == currentDestination
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onNavigate(destination) },
+                    icon = {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = null,
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(destination.labelResId),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private fun navigateToRoot(
+    navController: NavHostController,
+    route: String,
+) {
+    if (navController.currentDestination?.route == route) return
+    navController.navigate(route) {
+        popUpTo(navController.graph.id) {
+            inclusive = true
+        }
+        launchSingleTop = true
+    }
+}
+
+private fun popBackOrDashboard(navController: NavHostController) {
+    if (!navController.popBackStack()) {
+        navigateToRoot(navController, XGuardRoutes.DASHBOARD)
+    }
+}
+
+private fun openSecuritySettings(context: Context) {
+    startActivityWithFallback(
+        context = context,
+        primaryIntent = Intent(Settings.ACTION_SECURITY_SETTINGS),
+        fallbackIntent = { Intent(Settings.ACTION_SETTINGS) },
+    )
+}
+
+private fun openChannelNotificationSettings(
+    context: Context,
+    channelId: String,
+) {
+    startActivityWithFallback(
+        context = context,
+        primaryIntent = createChannelNotificationSettingsIntent(context, channelId),
+        fallbackIntent = { createAppNotificationSettingsIntent(context) },
+    )
+}
+
+private fun openAppNotificationSettings(context: Context) {
+    startActivityWithFallback(
+        context = context,
+        primaryIntent = createAppNotificationSettingsIntent(context),
+        fallbackIntent = { Intent(Settings.ACTION_SETTINGS) },
+    )
+}
+
+private fun createAppNotificationSettingsIntent(context: Context): Intent =
+    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    }
+
+private fun startActivityWithFallback(
+    context: Context,
+    primaryIntent: Intent,
+    fallbackIntent: () -> Intent,
+) {
+    fun launch(intent: Intent) {
+        if (context !is Activity) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
+    try {
+        launch(primaryIntent)
+    } catch (_: ActivityNotFoundException) {
+        runCatching { launch(fallbackIntent()) }
+    }
+}
