@@ -1,5 +1,8 @@
 package com.xguard.app.feature.onboarding
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -52,7 +56,12 @@ fun OnboardingScreen(
     onRefreshReadiness: () -> Unit,
     onCompleteOnboarding: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenLockScreenSettings: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val resolvedOpenLockScreenSettings: () -> Unit =
+        onOpenLockScreenSettings ?: { openSecuritySettings(context) }
+
     LifecycleResumeEffect(Unit) {
         onRefreshReadiness()
         onPauseOrDispose {}
@@ -101,6 +110,7 @@ fun OnboardingScreen(
                             state = state,
                             onRequestDeviceAdmin = onRequestDeviceAdmin,
                             onRequestNotificationPermission = onRequestNotificationPermission,
+                            onOpenLockScreenSettings = resolvedOpenLockScreenSettings,
                         )
                     }
 
@@ -430,6 +440,7 @@ private fun ReadinessAndActivationStep(
     state: OnboardingUiState,
     onRequestDeviceAdmin: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenLockScreenSettings: () -> Unit,
 ) {
     Text(
         text = stringResource(R.string.onboarding_step_4_title),
@@ -450,9 +461,8 @@ private fun ReadinessAndActivationStep(
             when (issue) {
                 ProtectionIssue.DEVICE_ADMIN_INACTIVE -> onRequestDeviceAdmin()
                 ProtectionIssue.NOTIFICATION_PERMISSION_DENIED -> onRequestNotificationPermission()
-                ProtectionIssue.LOCK_SCREEN_NOT_SECURE,
-                ProtectionIssue.DEVICE_ADMIN_UNSUPPORTED,
-                -> Unit
+                ProtectionIssue.LOCK_SCREEN_NOT_SECURE -> onOpenLockScreenSettings()
+                ProtectionIssue.DEVICE_ADMIN_UNSUPPORTED -> Unit
             }
         },
     )
@@ -615,4 +625,19 @@ private fun DisclosureBullet(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+private fun openSecuritySettings(context: Context) {
+    val securityIntent = Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val fallbackIntent = Intent(Settings.ACTION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val targetIntent = if (securityIntent.resolveActivity(context.packageManager) != null) {
+        securityIntent
+    } else {
+        fallbackIntent
+    }
+    runCatching { context.startActivity(targetIntent) }
 }
