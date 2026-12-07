@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">X-Guard</string>
+    <string name="app_subtitle">Keamanan Perangkat Lokal</string>
+
+    <!-- Notifications (Existing) -->
     <string name="notification_channel_alarm_name">Alarm Keamanan X-Guard</string>
     <string name="notification_channel_alarm_description">Peringatan lokal ketika percobaan autentikasi gagal mencapai batas yang ditentukan.</string>
     <string name="notification_alarm_public_title">Peringatan Keamanan X-Guard</string>
@@ -10,4 +13,86 @@
     </plurals>
     <string name="notification_alarm_test_title">Uji Alarm Keamanan X-Guard</string>
     <string name="notification_alarm_test_body">Ini adalah notifikasi uji untuk memastikan saluran alarm keamanan X-Guard berfungsi.</string>
+
+    <!-- Device Admin -->
+    <string name="device_admin_activation_explanation">X-Guard hanya meminta izin WATCH_LOGIN untuk mendeteksi percobaan autentikasi layar kunci yang gagal. Data disimpan secara lokal di perangkat ini.</string>
+
+    <!-- Disclosures (AFU, 4-digit/4-dot, Non-biometric) -->
+    <string name="disclosure_section_title">Informasi Perlindungan</string>
+    <string name="disclosure_afu">Buka kunci perangkat minimal satu kali setelah restart agar perlindungan X-Guard aktif kembali.</string>
+    <string name="disclosure_min_input">Android hanya melaporkan kegagalan PIN, sandi, atau pola minimal 4 digit atau 4 titik pola.</string>
+    <string name="disclosure_non_biometric">Kegagalan pemindaian sidik jari atau wajah (biometrik) tidak memicu callback keamanan Android.</string>
+    <string name="disclosure_local_first">Seluruh catatan kejadian disimpan secara lokal di perangkat tanpa akun, cloud, atau pelacakan tersembunyi.</string>
+
+    <!-- Readiness Checklist -->
+    <string name="readiness_section_title">Kesiapan Perangkat</string>
+    <string name="readiness_item_device_admin">Device Administrator</string>
+    <string name="readiness_item_lock_screen">Kunci Layar Aman</string>
+    <string name="readiness_item_notifications">Izin Notifikasi Alarm</string>
+    <string name="readiness_status_active">Aktif</string>
+    <string name="readiness_status_inactive">Belum aktif</string>
+    <string name="readiness_status_unsupported">Tidak didukung perangkat</string>
+    <string name="readiness_status_lock_secure">PIN / Pola / Sandi aktif</string>
+    <string name="readiness_status_lock_insecure">Belum diatur (min. 4 digit/titik)</string>
+    <string name="readiness_status_notification_granted">Diizinkan</string>
+    <string name="readiness_status_notification_denied">Belum diizinkan</string>
+    <string name="readiness_status_notification_optional">Tidak aktif (alarm dimatikan)</string>
+    <string name="readiness_action_activate">Aktifkan</string>
+    <string name="readiness_action_configure">Atur</string>
+    <string name="readiness_action_allow">Izinkan</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_step_indicator">Langkah %1$d dari %2$d</string>
+    <string name="onboarding_step_1_title">Cara Kerja &amp; Persetujuan Privasi</string>
+    <string name="onboarding_step_1_body">X-Guard memantau percobaan autentikasi gagal pada layar kunci secara lokal dan transparan di atas kunci layar bawaan Android.</string>
+    <string name="onboarding_consent_label">Saya memahami batasan sistem di atas dan menyetujui penyimpanan catatan kejadian secara lokal di perangkat ini.</string>
+    <string name="onboarding_step_2_title">Aktifkan Device Administrator</string>
+    <string name="onboarding_step_2_body">Diperlukan agar Android mengirim pemberitahuan saat autentikasi layar kunci gagal. X-Guard hanya memakai kebijakan WATCH_LOGIN tanpa izin hapus data atau kunci paksa.</string>
+    <string name="onboarding_action_request_admin">Aktifkan Device Admin</string>
+    <string name="onboarding_step_2_unsupported">Perangkat ini tidak menyediakan fitur Device Administrator sehingga pemantauan layar kunci tidak tersedia.</string>
+    <string name="onboarding_step_2_lockscreen_warning">Kunci layar aman (PIN, pola, atau sandi) belum aktif. Atur kunci layar di pengaturan perangkat agar deteksi dapat bekerja.</string>
+    <string name="onboarding_step_3_title">Notifikasi &amp; Uji Alarm</string>
+    <string name="onboarding_step_3_body">Berikan izin notifikasi agar X-Guard dapat menampilkan peringatan keamanan lokal saat batas kegagalan tercapai. Anda dapat melewati langkah ini dan mengaktifkannya nanti di Pengaturan.</string>
+    <string name="onboarding_action_request_notification">Izinkan Notifikasi</string>
+    <string name="onboarding_action_test_alarm">Uji Alarm</string>
+    <string name="onboarding_skip_warning">Jika izin notifikasi dilewati atau ditolak, alarm keamanan tidak dapat berbunyi atau muncul sampai izin diberikan.</string>
+    <string name="onboarding_feedback_test_sent">Notifikasi uji alarm berhasil dikirim.</string>
+    <string name="onboarding_feedback_permission_required">Izin notifikasi belum diberikan. Berikan izin terlebih dahulu untuk menguji alarm.</string>
+    <string name="onboarding_feedback_alarm_failed">Gagal mengirim notifikasi uji alarm. Periksa pengaturan notifikasi perangkat.</string>
+    <string name="onboarding_feedback_save_failed">Gagal menyimpan pengaturan awal. Silakan coba lagi.</string>
+    <string name="onboarding_step_4_title">Kesiapan &amp; Aktivasi</string>
+    <string name="onboarding_step_4_body">Periksa ringkasan kesiapan perangkat sebelum masuk ke Dashboard. Anda dapat langsung mengaktifkan perlindungan atau masuk tanpa mengaktifkannya terlebih dahulu.</string>
+    <string name="onboarding_action_back">Kembali</string>
+    <string name="onboarding_action_next">Lanjut</string>
+    <string name="onboarding_action_enable_and_finish">Aktifkan Perlindungan &amp; Masuk Dashboard</string>
+    <string name="onboarding_action_skip_and_finish">Masuk Tanpa Mengaktifkan</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_logo_content_description">Logo perisai X-Guard</string>
+    <string name="dashboard_status_armed_title">Perlindungan Aktif</string>
+    <string name="dashboard_status_armed_body">X-Guard memantau percobaan autentikasi gagal pada layar kunci (ambang batas: %1$d kali).</string>
+    <string name="dashboard_status_disabled_title">Perlindungan Nonaktif</string>
+    <string name="dashboard_status_disabled_body">Pemantauan layar kunci saat ini dimatikan. Aktifkan perlindungan untuk mulai mencatat percobaan autentikasi gagal.</string>
+    <string name="dashboard_status_attention_title">Perlu Perhatian</string>
+    <string name="dashboard_status_attention_body">Beberapa prasyarat perlindungan memerlukan tindakan agar pemantauan berjalan penuh.</string>
+    <string name="dashboard_action_enable_protection">Aktifkan Perlindungan</string>
+    <string name="dashboard_action_disable_protection">Nonaktifkan Perlindungan</string>
+    <string name="dashboard_fix_admin_unsupported">Perangkat tidak mendukung Device Administrator.</string>
+    <string name="dashboard_fix_admin_inactive">Perbaiki Device Admin</string>
+    <string name="dashboard_fix_lock_screen">Atur Kunci Layar</string>
+    <string name="dashboard_fix_notification">Izinkan Notifikasi</string>
+    <string name="dashboard_metrics_section_title">Ringkasan Kejadian</string>
+    <string name="dashboard_total_events_label">Total Kejadian</string>
+    <string name="dashboard_latest_event_label">Kejadian Terakhir</string>
+    <string name="dashboard_latest_event_empty_title">Belum ada kejadian</string>
+    <string name="dashboard_latest_event_empty_body">Belum ada percobaan autentikasi gagal yang tercatat.</string>
+    <plurals name="dashboard_failed_attempts_count">
+        <item quantity="one">%1$d percobaan autentikasi gagal</item>
+        <item quantity="other">%1$d percobaan autentikasi gagal</item>
+    </plurals>
+    <string name="dashboard_break_in_note">Perangkat berhasil dibuka pukul %1$s setelah percobaan gagal ini</string>
+    <string name="dashboard_alarm_status_triggered">Alarm dipicu</string>
+    <string name="dashboard_alarm_status_disabled">Alarm nonaktif</string>
+    <string name="dashboard_alarm_status_permission_denied">Izin notifikasi ditolak</string>
+    <string name="dashboard_alarm_status_failed">Alarm gagal</string>
 </resources>
