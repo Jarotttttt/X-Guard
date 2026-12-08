@@ -10,12 +10,21 @@ import java.net.URLEncoder
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
 interface TelegramBotApiClient {
     suspend fun sendMessage(botToken: String, chatId: String, text: String): Result<Unit>
     suspend fun sendPhoto(botToken: String, chatId: String, photoFile: File, caption: String): Result<Unit>
+    suspend fun sendMediaGroup(
+        botToken: String,
+        chatId: String,
+        photoFiles: List<File>,
+        caption: String,
+    ): Result<Unit> = photoFiles.firstOrNull()?.let { first ->
+        sendPhoto(botToken = botToken, chatId = chatId, photoFile = first, caption = caption)
+    } ?: sendMessage(botToken = botToken, chatId = chatId, text = caption)
     suspend fun detectLatestChatId(botToken: String): Result<String>
 }
 
@@ -98,6 +107,69 @@ class HttpTelegramBotApiClient(
                         value = caption.take(TelegramAlertFormatter.MAX_CAPTION_LENGTH),
                     )
                     writeFilePart(out, boundary, name = "photo", file = photoFile)
+                    out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+                parseTelegramOkResponse(connection, token)
+                Unit
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    override suspend fun sendMediaGroup(
+        botToken: String,
+        chatId: String,
+        photoFiles: List<File>,
+        caption: String,
+    ): Result<Unit> = withContext(dispatchers.io) {
+        val token = botToken.trim()
+        val targetChatId = chatId.trim()
+        if (token.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Token bot Telegram wajib diisi."))
+        }
+        if (targetChatId.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Chat ID Telegram wajib diisi."))
+        }
+        val validFiles = photoFiles.filter { it.exists() && it.isFile && it.length() > 0L }
+        if (validFiles.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("File foto bukti tidak ditemukan atau kosong."))
+        }
+        if (validFiles.size == 1) {
+            return@withContext sendPhoto(
+                botToken = token,
+                chatId = targetChatId,
+                photoFile = validFiles.first(),
+                caption = caption,
+            )
+        }
+
+        val mediaArray = JSONArray().apply {
+            validFiles.forEachIndexed { index, _ ->
+                val item = JSONObject().apply {
+                    put("type", "photo")
+                    put("media", "attach://photo$index")
+                    if (index == 0 && caption.isNotBlank()) {
+                        put("caption", caption.take(TelegramAlertFormatter.MAX_CAPTION_LENGTH))
+                    }
+                }
+                put(item)
+            }
+        }
+
+        executeRequest(token) {
+            val boundary = "----XGuardBoundary${UUID.randomUUID().toString().replace("-", "")}"
+            val connection = openConnection("$normalizedBaseUrl/bot$token/sendMediaGroup", method = "POST")
+            try {
+                connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                connection.doOutput = true
+                BufferedOutputStream(connection.outputStream).use { out ->
+                    writeTextPart(out, boundary, name = "chat_id", value = targetChatId)
+                    writeTextPart(out, boundary, name = "media", value = mediaArray.toString())
+                    validFiles.forEachIndexed { index, file ->
+                        writeFilePart(out, boundary, name = "photo$index", file = file)
+                    }
                     out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
                     out.flush()
                 }

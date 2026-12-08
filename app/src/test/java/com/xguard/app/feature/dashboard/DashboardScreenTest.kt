@@ -183,12 +183,12 @@ class DashboardScreenTest {
 
         assertTrue(refreshCount >= 1)
         composeTestRule.onNodeWithText(
-            "Buka kunci perangkat minimal satu kali setelah restart",
+            "Setelah restart, buka kunci HP 1x agar X-Guard aktif kembali.",
             substring = true,
         )
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("minimal 4 digit atau 4 titik pola", substring = true)
+        composeTestRule.onNodeWithText("salah PIN/sandi/pola min. 4 digit/titik", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("sidik jari", substring = true)

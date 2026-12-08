@@ -240,9 +240,9 @@ class XGuardNavigationTest {
             .assertIsSelected()
 
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
-        composeTestRule.waitUntilTextDisplayed("Hapus Semua Data")
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Ya, Hapus Semua").performClick()
+        composeTestRule.waitUntilTextDisplayed("Reset")
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ya, Reset").performClick()
 
         composeTestRule.waitUntilTextDisplayed("Cara Kerja & Persetujuan Privasi")
         composeTestRule.onNodeWithText("Cara Kerja & Persetujuan Privasi").assertIsDisplayed()
@@ -309,7 +309,7 @@ class XGuardNavigationTest {
         }
         composeTestRule.waitUntilTextDisplayed("Nada alarm dan saluran notifikasi berhasil diperbarui.")
 
-        composeTestRule.onNodeWithText("Pengaturan Saluran Notifikasi").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Saluran Notifikasi").performScrollTo().performClick()
         scenario?.onActivity { activity ->
             val startedChannelSettings = shadowOf(activity).nextStartedActivity
             assertNotNull(startedChannelSettings)
@@ -640,13 +640,13 @@ class XGuardNavigationTest {
         composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
 
-        composeTestRule.waitUntilTextDisplayed("Konfigurasi Bot Telegram")
-        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Bot Telegram")
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("12345:ROBO_TOKEN")
         composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-100555")
         composeTestRule.onNodeWithText("Simpan").performClick()
 
-        composeTestRule.waitUntilTextDisplayed("Bot terhubung • Chat ID: -100555")
+        composeTestRule.waitUntilTextDisplayed("Terhubung • Chat ID: -100555")
         val savedSettings = runBlocking {
             app.container.settingsRepository.getCurrentSettings().getOrThrow()
         }

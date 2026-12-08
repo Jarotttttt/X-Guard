@@ -41,43 +41,58 @@ class SendTelegramAlertUseCase(
             .distinctBy { it.absolutePath }
             .filter { it.exists() && it.isFile && it.length() > 0L }
 
-        val deliveryResult = if (photoFiles.isNotEmpty()) {
-            val primaryPhoto = photoFiles.first()
-            val photoResult = apiClient.sendPhoto(
-                botToken = token,
-                chatId = chatId,
-                photoFile = primaryPhoto,
-                caption = caption,
-            )
-            if (photoResult.isSuccess) {
-                photoFiles.drop(1).forEach { extraPhoto ->
-                    val lensLabel = if (extraPhoto.name.contains("_back", ignoreCase = true)) {
-                        "Foto Kamera Belakang — Kejadian X-Guard"
-                    } else {
-                        "Foto Tambahan — Kejadian X-Guard"
-                    }
-                    // Best-effort secondary photo delivery after primary alert succeeds.
-                    apiClient.sendPhoto(
+        val deliveryResult = when {
+            photoFiles.size > 1 -> {
+                val groupResult = apiClient.sendMediaGroup(
+                    botToken = token,
+                    chatId = chatId,
+                    photoFiles = photoFiles,
+                    caption = caption,
+                )
+                if (groupResult.isSuccess) {
+                    groupResult
+                } else {
+                    val primaryFallback = apiClient.sendPhoto(
                         botToken = token,
                         chatId = chatId,
-                        photoFile = extraPhoto,
-                        caption = lensLabel,
+                        photoFile = photoFiles.first(),
+                        caption = caption,
+                    )
+                    if (primaryFallback.isSuccess) {
+                        primaryFallback
+                    } else {
+                        apiClient.sendMessage(
+                            botToken = token,
+                            chatId = chatId,
+                            text = caption,
+                        )
+                    }
+                }
+            }
+            photoFiles.size == 1 -> {
+                val photoResult = apiClient.sendPhoto(
+                    botToken = token,
+                    chatId = chatId,
+                    photoFile = photoFiles.first(),
+                    caption = caption,
+                )
+                if (photoResult.isSuccess) {
+                    photoResult
+                } else {
+                    apiClient.sendMessage(
+                        botToken = token,
+                        chatId = chatId,
+                        text = caption,
                     )
                 }
-                photoResult
-            } else {
+            }
+            else -> {
                 apiClient.sendMessage(
                     botToken = token,
                     chatId = chatId,
                     text = caption,
                 )
             }
-        } else {
-            apiClient.sendMessage(
-                botToken = token,
-                chatId = chatId,
-                text = caption,
-            )
         }
 
         if (deliveryResult.isSuccess) {
