@@ -213,6 +213,18 @@ object XGuardIcons {
         }
     }
 
+    val Location: ImageVector by lazy {
+        strokeIcon("XGuardLocation") {
+            moveTo(12f, 21f)
+            curveTo(12f, 21f, 18f, 14.8f, 18f, 9.8f)
+            curveTo(18f, 6.2f, 15.3f, 3.5f, 12f, 3.5f)
+            curveTo(8.7f, 3.5f, 6f, 6.2f, 6f, 9.8f)
+            curveTo(6f, 14.8f, 12f, 21f, 12f, 21f)
+            close()
+            circleOutline(cx = 12f, cy = 9.5f, r = 2.2f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         buildPath: PathBuilder.() -> Unit,

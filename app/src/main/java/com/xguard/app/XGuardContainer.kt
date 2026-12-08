@@ -257,7 +257,10 @@ class XGuardContainer(
                 EventDetailViewModel(
                     eventId = eventId,
                     intrusionRepository = intrusionRepository,
+                    settingsRepository = settingsRepository,
                     deleteEventUseCase = deleteEventUseCase,
+                    emailReportFormatter = emailReportFormatter,
+                    updateEventEmailStatusUseCase = updateEventEmailStatusUseCase,
                 )
             }
         }
@@ -273,6 +276,7 @@ class XGuardContainer(
                     retentionScheduler = retentionScheduler,
                     deviceAdminController = deviceAdminController,
                     notificationPermissionChecker = notificationPermissionChecker,
+                    locationPermissionChecker = locationPermissionChecker,
                 )
             }
         }

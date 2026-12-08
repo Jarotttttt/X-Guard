@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -51,10 +53,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.xguard.app.R
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.service.email.EmailAddressValidator
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 
@@ -67,11 +72,15 @@ fun SettingsScreen(
     onActivateDeviceAdmin: () -> Unit,
     onDeactivateDeviceAdmin: () -> Unit,
     onRetentionDaysSelected: (Int) -> Unit,
+    onLocationToggled: (Boolean) -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onAlarmToggled: (Boolean) -> Unit,
     onSelectAlarmSound: () -> Unit,
     onTestAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onEmailToggled: (Boolean) -> Unit,
+    onEmailRecipientSaved: (String?) -> Unit,
     onDeleteAllConfirmed: () -> Unit,
     onRefreshReadiness: () -> Unit,
     modifier: Modifier = Modifier,
@@ -83,6 +92,9 @@ fun SettingsScreen(
 
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
+    var showEmailRecipientDialog by remember { mutableStateOf(false) }
+    var draftEmailRecipient by remember { mutableStateOf("") }
+    var showEmailValidationError by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         onRefreshReadiness()
@@ -155,6 +167,80 @@ fun SettingsScreen(
         )
     }
 
+    if (showEmailRecipientDialog) {
+        AlertDialog(
+            onDismissRequest = { showEmailRecipientDialog = false },
+            title = {
+                Text(text = stringResource(R.string.settings_email_recipient_dialog_title))
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_email_recipient_dialog_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = draftEmailRecipient,
+                        onValueChange = {
+                            draftEmailRecipient = it
+                            if (showEmailValidationError) {
+                                showEmailValidationError = false
+                            }
+                        },
+                        label = {
+                            Text(text = stringResource(R.string.settings_email_recipient_field_label))
+                        },
+                        placeholder = {
+                            Text(text = stringResource(R.string.settings_email_recipient_placeholder))
+                        },
+                        singleLine = true,
+                        isError = showEmailValidationError,
+                        supportingText = if (showEmailValidationError) {
+                            {
+                                Text(
+                                    text = stringResource(R.string.settings_email_recipient_invalid_error),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Done,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = draftEmailRecipient.trim()
+                        if (trimmed.isEmpty() || EmailAddressValidator.isValid(trimmed)) {
+                            showEmailRecipientDialog = false
+                            showEmailValidationError = false
+                            onEmailRecipientSaved(trimmed.ifEmpty { null })
+                        } else {
+                            showEmailValidationError = true
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_email_recipient_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showEmailRecipientDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_email_recipient_cancel))
+                }
+            },
+        )
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -187,7 +273,12 @@ fun SettingsScreen(
 
             EvidenceSettingsSection(
                 retentionDays = state.retentionDays,
+                locationEnabled = state.locationEnabled,
+                hasAnyLocationPermission = state.hasAnyLocationPermission,
+                hasFineLocationPermission = state.hasFineLocationPermission,
                 onRetentionDaysSelected = onRetentionDaysSelected,
+                onLocationToggled = onLocationToggled,
+                onRequestLocationPermission = onRequestLocationPermission,
             )
 
             AlertsSettingsSection(
@@ -198,6 +289,12 @@ fun SettingsScreen(
                 onTestAlarm = onTestAlarm,
                 onOpenChannelSettings = onOpenChannelSettings,
                 onRequestNotificationPermission = onRequestNotificationPermission,
+                onEmailToggled = onEmailToggled,
+                onOpenEmailRecipientDialog = {
+                    draftEmailRecipient = state.emailRecipient.orEmpty()
+                    showEmailValidationError = false
+                    showEmailRecipientDialog = true
+                },
             )
 
             PrivacySettingsSection(
@@ -408,8 +505,15 @@ private fun ProtectionSettingsSection(
 @Composable
 private fun EvidenceSettingsSection(
     retentionDays: Int,
+    locationEnabled: Boolean,
+    hasAnyLocationPermission: Boolean,
+    hasFineLocationPermission: Boolean,
     onRetentionDaysSelected: (Int) -> Unit,
+    onLocationToggled: (Boolean) -> Unit,
+    onRequestLocationPermission: () -> Unit,
 ) {
+    val statusColors = LocalXGuardStatusColors.current
+
     SettingsSectionCard(title = stringResource(R.string.settings_section_evidence)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -448,15 +552,67 @@ private fun EvidenceSettingsSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SettingsPlaceholderRow(
-                title = stringResource(R.string.settings_p1_camera_title),
-                subtitle = stringResource(R.string.settings_p1_coming_soon),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_location_toggle_title),
+                    description = stringResource(R.string.settings_location_toggle_body),
+                    checked = locationEnabled,
+                    onCheckedChange = onLocationToggled,
+                )
+
+                val locationStatusText = when {
+                    hasFineLocationPermission ->
+                        stringResource(R.string.settings_location_permission_precise)
+                    hasAnyLocationPermission ->
+                        stringResource(R.string.settings_location_permission_approximate)
+                    else ->
+                        stringResource(R.string.settings_location_permission_denied)
+                }
+                val locationStatusColor = when {
+                    hasAnyLocationPermission -> statusColors.armed
+                    locationEnabled -> statusColors.attentionRequired
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = XGuardIcons.Location,
+                            contentDescription = null,
+                            tint = locationStatusColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = locationStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = locationStatusColor,
+                        )
+                    }
+                    if (locationEnabled && !hasAnyLocationPermission) {
+                        TextButton(
+                            onClick = onRequestLocationPermission,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.readiness_action_allow))
+                        }
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             SettingsPlaceholderRow(
-                title = stringResource(R.string.settings_p1_location_title),
+                title = stringResource(R.string.settings_p1_camera_title),
                 subtitle = stringResource(R.string.settings_p1_coming_soon),
             )
     }
@@ -471,6 +627,8 @@ private fun AlertsSettingsSection(
     onTestAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onEmailToggled: (Boolean) -> Unit,
+    onOpenEmailRecipientDialog: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
 
@@ -484,46 +642,11 @@ private fun AlertsSettingsSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Card(
+            SettingsNavigationRow(
+                title = stringResource(R.string.settings_alarm_sound_title),
+                subtitle = alarmSoundLabel,
                 onClick = onSelectAlarmSound,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .semantics(mergeDescendants = true) {},
-                shape = MaterialTheme.shapes.small,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_alarm_sound_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = alarmSoundLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = XGuardIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            )
 
             OutlinedButton(
                 onClick = onTestAlarm,
@@ -573,6 +696,76 @@ private fun AlertsSettingsSection(
                     }
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_email_toggle_title),
+                description = stringResource(R.string.settings_email_toggle_body),
+                checked = state.emailEnabled,
+                onCheckedChange = onEmailToggled,
+            )
+
+            SettingsNavigationRow(
+                title = stringResource(R.string.settings_email_recipient_title),
+                subtitle = state.emailRecipient?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.settings_email_recipient_not_set),
+                onClick = onOpenEmailRecipientDialog,
+            )
+
+            Text(
+                text = stringResource(R.string.settings_email_privacy_disclosure),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+    }
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.small,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = XGuardIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
