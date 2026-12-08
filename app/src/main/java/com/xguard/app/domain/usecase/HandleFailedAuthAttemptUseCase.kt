@@ -102,21 +102,7 @@ class HandleFailedAuthAttemptUseCase(
         // 1. Write-first Room insert so evidence exists even if subsequent capture steps abort.
         intrusionRepository.insertEvent(event).getOrThrow()
 
-        // 2. Location (bounded 1,500 ms).
-        if (settings.locationEnabled) {
-            event = captureAndUpdateLocation(event)
-        }
-
-        // 3. Camera capture (front, back, or both depending on cameraCaptureMode).
-        if (settings.cameraEnabled) {
-            event = captureAndUpdatePhotos(
-                event = event,
-                capturedAt = now,
-                mode = settings.cameraCaptureMode,
-            )
-        }
-
-        // 4. Local security alarm.
+        // 2. Trigger local security alarm immediately so there is zero delay waiting on GPS/Camera.
         if (settings.alarmEnabled && canPostNotifications) {
             val alarmTriggered = try {
                 securityAlarmService.triggerSecurityAlarm(
@@ -135,6 +121,20 @@ class HandleFailedAuthAttemptUseCase(
             ) {
                 event = event.copy(alarmStatus = AlarmStatus.TRIGGERED)
             }
+        }
+
+        // 3. Location (bounded 3,000 ms).
+        if (settings.locationEnabled) {
+            event = captureAndUpdateLocation(event)
+        }
+
+        // 4. Camera capture (front, back, or both depending on cameraCaptureMode).
+        if (settings.cameraEnabled) {
+            event = captureAndUpdatePhotos(
+                event = event,
+                capturedAt = now,
+                mode = settings.cameraCaptureMode,
+            )
         }
 
         // 5. Automatic Telegram alert enqueue via WorkManager.
