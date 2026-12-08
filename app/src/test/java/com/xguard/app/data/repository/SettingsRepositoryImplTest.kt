@@ -99,6 +99,46 @@ class SettingsRepositoryImplTest {
     }
 
     @Test
+    fun `setLocationEnabled and setEmailEnabled persist updates`() = runTest {
+        val repository = createRepository(backgroundScope, testScheduler)
+
+        assertTrue(repository.setLocationEnabled(true).isSuccess)
+        assertTrue(repository.setEmailEnabled(true).isSuccess)
+
+        val updated = repository.getCurrentSettings().getOrThrow()
+        assertTrue(updated.locationEnabled)
+        assertTrue(updated.emailEnabled)
+
+        assertTrue(repository.setLocationEnabled(false).isSuccess)
+        assertTrue(repository.setEmailEnabled(false).isSuccess)
+
+        val disabled = repository.getCurrentSettings().getOrThrow()
+        assertFalse(disabled.locationEnabled)
+        assertFalse(disabled.emailEnabled)
+    }
+
+    @Test
+    fun `setEmailRecipient trims whitespace and removes key when null or blank`() = runTest {
+        val repository = createRepository(backgroundScope, testScheduler)
+
+        assertTrue(repository.setEmailRecipient("  security@example.com \n ").isSuccess)
+        assertEquals("security@example.com", repository.getCurrentSettings().getOrThrow().emailRecipient)
+
+        assertTrue(repository.setEmailRecipient("   \t  ").isSuccess)
+        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+
+        assertTrue(repository.setEmailRecipient("owner@example.com").isSuccess)
+        assertEquals("owner@example.com", repository.getCurrentSettings().getOrThrow().emailRecipient)
+
+        assertTrue(repository.setEmailRecipient("").isSuccess)
+        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+
+        assertTrue(repository.setEmailRecipient("owner@example.com").isSuccess)
+        assertTrue(repository.setEmailRecipient(null).isSuccess)
+        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+    }
+
+    @Test
     fun `updateAlarmSound updates URI and increments alarmChannelVersion`() = runTest {
         val repository = createRepository(backgroundScope, testScheduler)
 
@@ -164,6 +204,9 @@ class SettingsRepositoryImplTest {
         repository.setAlarmEnabled(false).getOrThrow()
         repository.updateAlarmSound("content://alarm/custom").getOrThrow()
         repository.setRetentionDays(90).getOrThrow()
+        repository.setLocationEnabled(true).getOrThrow()
+        repository.setEmailEnabled(true).getOrThrow()
+        repository.setEmailRecipient("alerts@example.com").getOrThrow()
         repository.recordSessionFailedAttempt(attemptCount = 3, timestamp = 1_500L).getOrThrow()
         repository.clearFailedSession(succeededAt = 2_500L).getOrThrow()
         repository.recordSessionFailedAttempt(attemptCount = 1, timestamp = 3_500L).getOrThrow()

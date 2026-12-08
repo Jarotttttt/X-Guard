@@ -175,6 +175,52 @@ class XGuardDatabaseTest {
             }
         }
 
+    @Test
+    fun `updateLocation and updateEmailStatus persist changes only to target event`() = runTest {
+        intrusionEventDao.insertEvent(createEventEntity(id = "e1", timestamp = 1_000L))
+        intrusionEventDao.insertEvent(createEventEntity(id = "e2", timestamp = 2_000L))
+
+        intrusionEventDao.updateLocation(
+            id = "e1",
+            latitude = -6.2088,
+            longitude = 106.8456,
+            accuracy = 12.5f,
+            locationTimestamp = 1_100L,
+            locationSource = "Fused Last Known",
+        )
+        intrusionEventDao.updateEmailStatus(id = "e1", emailStatus = EmailStatus.PENDING.name)
+
+        val updated = intrusionEventDao.getEventById("e1")
+        assertEquals(-6.2088, updated?.latitude ?: 0.0, 0.0001)
+        assertEquals(106.8456, updated?.longitude ?: 0.0, 0.0001)
+        assertEquals(12.5f, updated?.locationAccuracy ?: 0f, 0.001f)
+        assertEquals(1_100L, updated?.locationTimestamp)
+        assertEquals("Fused Last Known", updated?.locationSource)
+        assertEquals(EmailStatus.PENDING.name, updated?.emailStatus)
+
+        val untouched = intrusionEventDao.getEventById("e2")
+        assertNull(untouched?.latitude)
+        assertNull(untouched?.longitude)
+        assertNull(untouched?.locationAccuracy)
+        assertNull(untouched?.locationTimestamp)
+        assertNull(untouched?.locationSource)
+        assertEquals(EmailStatus.NOT_CONFIGURED.name, untouched?.emailStatus)
+
+        intrusionEventDao.updateLocation(
+            id = "e2",
+            latitude = null,
+            longitude = null,
+            accuracy = null,
+            locationTimestamp = null,
+            locationSource = "Unavailable",
+        )
+        intrusionEventDao.updateEmailStatus(id = "e1", emailStatus = EmailStatus.SENT.name)
+
+        assertEquals("Unavailable", intrusionEventDao.getEventById("e2")?.locationSource)
+        assertNull(intrusionEventDao.getEventById("e2")?.latitude)
+        assertEquals(EmailStatus.SENT.name, intrusionEventDao.getEventById("e1")?.emailStatus)
+    }
+
     private fun createEventEntity(
         id: String,
         timestamp: Long,

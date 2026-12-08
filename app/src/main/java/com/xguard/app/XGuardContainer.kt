@@ -40,6 +40,10 @@ import com.xguard.app.service.admin.AndroidDeviceAdminController
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.AndroidSecurityAlarmService
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.AndroidLocationCaptureService
+import com.xguard.app.service.location.AndroidLocationPermissionChecker
+import com.xguard.app.service.location.LocationCaptureService
+import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import com.xguard.app.worker.maintenance.XGuardWorkerFactory
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +112,17 @@ class XGuardContainer(
         )
     }
 
+    val locationPermissionChecker: LocationPermissionChecker by lazy {
+        AndroidLocationPermissionChecker(appContext)
+    }
+
+    val locationCaptureService: LocationCaptureService by lazy {
+        AndroidLocationCaptureService(
+            context = appContext,
+            permissionChecker = locationPermissionChecker,
+        )
+    }
+
     val resolveProtectionStateUseCase: ResolveProtectionStateUseCase by lazy {
         ResolveProtectionStateUseCase(
             adminController = deviceAdminController,
@@ -131,6 +146,8 @@ class XGuardContainer(
             notificationPermissionChecker = notificationPermissionChecker,
             securityAlarmService = securityAlarmService,
             clock = clock,
+            locationPermissionChecker = locationPermissionChecker,
+            locationCaptureService = locationCaptureService,
         )
     }
 

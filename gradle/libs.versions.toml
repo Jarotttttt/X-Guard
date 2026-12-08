@@ -11,6 +11,7 @@ room = "2.8.4"
 datastorePreferences = "1.2.1"
 work = "2.11.1"
 coroutines = "1.10.2"
+playServicesLocation = "21.3.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
@@ -49,6 +50,7 @@ androidx-work-testing = { group = "androidx.work", name = "work-testing", versio
 
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }

@@ -84,6 +84,26 @@ class SettingsRepositoryImpl(
             prefs[PreferencesKeys.RETENTION_DAYS] = SecuritySettings.normalizeRetentionDays(days)
         }
 
+    override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> =
+        editPreferences { prefs ->
+            prefs[PreferencesKeys.LOCATION_ENABLED] = enabled
+        }
+
+    override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> =
+        editPreferences { prefs ->
+            prefs[PreferencesKeys.EMAIL_ENABLED] = enabled
+        }
+
+    override suspend fun setEmailRecipient(recipient: String?): Result<Unit> =
+        editPreferences { prefs ->
+            val trimmed = recipient?.trim()
+            if (trimmed.isNullOrBlank()) {
+                prefs.remove(PreferencesKeys.EMAIL_RECIPIENT)
+            } else {
+                prefs[PreferencesKeys.EMAIL_RECIPIENT] = trimmed
+            }
+        }
+
     override suspend fun recordSessionFailedAttempt(
         attemptCount: Int,
         timestamp: Long,
@@ -142,6 +162,9 @@ class SettingsRepositoryImpl(
         sessionFailedAttempts = (this[PreferencesKeys.SESSION_FAILED_ATTEMPTS] ?: 0).coerceAtLeast(0),
         sessionStartedAt = this[PreferencesKeys.SESSION_STARTED_AT],
         lastAuthSuccessAt = this[PreferencesKeys.LAST_AUTH_SUCCESS_AT],
+        locationEnabled = this[PreferencesKeys.LOCATION_ENABLED] ?: false,
+        emailEnabled = this[PreferencesKeys.EMAIL_ENABLED] ?: false,
+        emailRecipient = this[PreferencesKeys.EMAIL_RECIPIENT]?.trim()?.takeIf { it.isNotEmpty() },
     )
 
     private companion object {

@@ -37,6 +37,9 @@ class SecuritySettingsTest {
         assertEquals(0, settings.sessionFailedAttempts)
         assertNull(settings.sessionStartedAt)
         assertNull(settings.lastAuthSuccessAt)
+        assertFalse(settings.locationEnabled)
+        assertFalse(settings.emailEnabled)
+        assertNull(settings.emailRecipient)
         assertEquals("", SecuritySettings.SILENT_SOUND_URI)
     }
 }

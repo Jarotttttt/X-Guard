@@ -9,6 +9,7 @@ import com.xguard.app.data.local.entity.toDomain
 import com.xguard.app.data.local.entity.toEntity
 import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.repository.IntrusionRepository
@@ -53,6 +54,29 @@ class IntrusionRepositoryImpl(
     override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> =
         runLocalOperation {
             intrusionEventDao.updateAlarmStatus(id = id, alarmStatus = alarmStatus.name)
+        }
+
+    override suspend fun updateLocation(
+        id: String,
+        latitude: Double?,
+        longitude: Double?,
+        accuracy: Float?,
+        locationTimestamp: Long?,
+        locationSource: String?,
+    ): Result<Unit> = runLocalOperation {
+        intrusionEventDao.updateLocation(
+            id = id,
+            latitude = latitude,
+            longitude = longitude,
+            accuracy = accuracy,
+            locationTimestamp = locationTimestamp,
+            locationSource = locationSource,
+        )
+    }
+
+    override suspend fun updateEmailStatus(id: String, emailStatus: EmailStatus): Result<Unit> =
+        runLocalOperation {
+            intrusionEventDao.updateEmailStatus(id = id, emailStatus = emailStatus.name)
         }
 
     override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =

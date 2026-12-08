@@ -86,6 +86,17 @@ class IntrusionRepositoryImplTest {
 
             override suspend fun updateAlarmStatus(id: String, alarmStatus: String) = Unit
 
+            override suspend fun updateLocation(
+                id: String,
+                latitude: Double?,
+                longitude: Double?,
+                accuracy: Float?,
+                locationTimestamp: Long?,
+                locationSource: String?,
+            ) = Unit
+
+            override suspend fun updateEmailStatus(id: String, emailStatus: String) = Unit
+
             override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long) = Unit
 
             override suspend fun deleteEventById(id: String) = Unit
@@ -360,6 +371,15 @@ class IntrusionRepositoryImplTest {
 
         repository.insertEvent(event).getOrThrow()
         repository.updateAlarmStatus("e1", AlarmStatus.TRIGGERED).getOrThrow()
+        repository.updateLocation(
+            id = "e1",
+            latitude = -6.2088,
+            longitude = 106.8456,
+            accuracy = 8.5f,
+            locationTimestamp = 5_100L,
+            locationSource = "Fused Last Known",
+        ).getOrThrow()
+        repository.updateEmailStatus("e1", EmailStatus.SENT).getOrThrow()
         repository.markSessionEventsUnlocked(sinceTimestamp = 4_000L, unlockedAt = 6_000L).getOrThrow()
         database.evidenceFileDao().insertEvidenceFile(
             EvidenceFileEntity("f1", "e1", "photos/e1.jpg", "image/jpeg", 42L, 5_000L),
@@ -369,6 +389,12 @@ class IntrusionRepositoryImplTest {
             val latest = awaitItem()
             assertEquals("e1", latest?.id)
             assertEquals(AlarmStatus.TRIGGERED, latest?.alarmStatus)
+            assertEquals(-6.2088, latest?.latitude ?: 0.0, 0.0001)
+            assertEquals(106.8456, latest?.longitude ?: 0.0, 0.0001)
+            assertEquals(8.5f, latest?.locationAccuracy ?: 0f, 0.001f)
+            assertEquals(5_100L, latest?.locationTimestamp)
+            assertEquals("Fused Last Known", latest?.locationSource)
+            assertEquals(EmailStatus.SENT, latest?.emailStatus)
             assertEquals(6_000L, latest?.unlockedAfterTimestamp)
             cancelAndIgnoreRemainingEvents()
         }
@@ -384,6 +410,51 @@ class IntrusionRepositoryImplTest {
         assertEquals("f1", evidenceFiles.first().id)
         assertEquals(42L, evidenceFiles.first().fileSize)
     }
+
+    @Test
+    fun `updateLocation and updateEmailStatus map SQLiteException and SecurityException to DataError Local`() =
+        runTest {
+            val realDao = database.intrusionEventDao()
+            val throwingDao = object : IntrusionEventDao by realDao {
+                override suspend fun updateLocation(
+                    id: String,
+                    latitude: Double?,
+                    longitude: Double?,
+                    accuracy: Float?,
+                    locationTimestamp: Long?,
+                    locationSource: String?,
+                ) {
+                    throw SQLiteException("location update failed")
+                }
+
+                override suspend fun updateEmailStatus(id: String, emailStatus: String) {
+                    throw SecurityException("email status denied")
+                }
+            }
+            val repository = IntrusionRepositoryImpl(
+                intrusionEventDao = throwingDao,
+                evidenceFileDao = database.evidenceFileDao(),
+                storageManager = storageManager,
+                dispatchers = testDispatchers(testScheduler),
+            )
+
+            val locationResult = repository.updateLocation(
+                id = "e1",
+                latitude = 1.0,
+                longitude = 2.0,
+                accuracy = 5.0f,
+                locationTimestamp = 1_000L,
+                locationSource = "Fused Last Known",
+            )
+            assertTrue(locationResult.isFailure)
+            assertTrue(locationResult.exceptionOrNull() is DataError.Local)
+            assertTrue(locationResult.exceptionOrNull()?.cause is SQLiteException)
+
+            val emailResult = repository.updateEmailStatus("e1", EmailStatus.FAILED)
+            assertTrue(emailResult.isFailure)
+            assertTrue(emailResult.exceptionOrNull() is DataError.Local)
+            assertTrue(emailResult.exceptionOrNull()?.cause is SecurityException)
+        }
 
     private fun testDispatchers(scheduler: TestCoroutineScheduler): DispatchersProvider {
         val dispatcher = StandardTestDispatcher(scheduler)

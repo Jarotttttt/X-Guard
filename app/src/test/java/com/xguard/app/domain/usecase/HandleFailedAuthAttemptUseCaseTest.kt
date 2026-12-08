@@ -14,7 +14,12 @@ import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.LocationCaptureService
+import com.xguard.app.service.location.LocationPermissionChecker
+import com.xguard.app.service.location.LocationSnapshot
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -428,6 +433,374 @@ class HandleFailedAuthAttemptUseCaseTest {
         assertTrue(rethrown)
     }
 
+    @Test
+    fun `sets initial emailStatus to PENDING only when emailEnabled and emailRecipient is non-blank`() =
+        runTest {
+            val scenarios = listOf(
+                Triple(true, "alerts@example.com", EmailStatus.PENDING),
+                Triple(true, "   ", EmailStatus.NOT_CONFIGURED),
+                Triple(true, null, EmailStatus.NOT_CONFIGURED),
+                Triple(false, "alerts@example.com", EmailStatus.NOT_CONFIGURED),
+            )
+
+            scenarios.forEachIndexed { index, (enabled, recipient, expectedStatus) ->
+                val intrusionRepo = FakeIntrusionRepository()
+                val useCase = HandleFailedAuthAttemptUseCase(
+                    settingsRepository = FakeSettingsRepository(
+                        initialSettings = SecuritySettings(
+                            protectionEnabled = true,
+                            attemptThreshold = 1,
+                            alarmEnabled = false,
+                            emailEnabled = enabled,
+                            emailRecipient = recipient,
+                        ),
+                    ),
+                    intrusionRepository = intrusionRepo,
+                    adminController = FakeDeviceAdminController(failedAttempts = 1),
+                    notificationPermissionChecker = NotificationPermissionChecker { true },
+                    securityAlarmService = FakeSecurityAlarmService(),
+                    clock = FakeClock(1_000L),
+                    idGenerator = { "evt-email-$index" },
+                )
+
+                val result = useCase()
+
+                assertTrue(result.isSuccess)
+                assertEquals(expectedStatus, intrusionRepo.insertedEvents.single().emailStatus)
+                assertEquals(expectedStatus, result.getOrNull()?.emailStatus)
+            }
+        }
+
+    @Test
+    fun `does not query location checker or service when locationEnabled is false`() = runTest {
+        val locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true)
+        val locationCaptureService = FakeLocationCaptureService(
+            snapshot = LocationSnapshot(-6.2, 106.8, 10f, 1_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN),
+        )
+        val intrusionRepo = FakeIntrusionRepository()
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    locationEnabled = false,
+                ),
+            ),
+            intrusionRepository = intrusionRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(),
+            locationPermissionChecker = locationPermissionChecker,
+            locationCaptureService = locationCaptureService,
+            clock = FakeClock(2_000L),
+            idGenerator = { "evt-loc-disabled" },
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        assertEquals(0, locationPermissionChecker.anyChecks)
+        assertEquals(0, locationCaptureService.calls)
+        assertTrue(intrusionRepo.updateLocationCalls.isEmpty())
+    }
+
+    @Test
+    fun `captures and persists location write-first while keeping alarm intact when locationEnabled is true`() =
+        runTest {
+            val operationLog = mutableListOf<String>()
+            val intrusionRepo = FakeIntrusionRepository(operationLog = operationLog)
+            val alarmService = FakeSecurityAlarmService(operationLog = operationLog)
+            val snapshot = LocationSnapshot(
+                latitude = -6.2088,
+                longitude = 106.8456,
+                accuracy = 15.0f,
+                timestamp = 3_400L,
+                source = LocationSnapshot.SOURCE_FUSED_LAST_KNOWN,
+            )
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                        emailEnabled = true,
+                        emailRecipient = "owner@example.com",
+                    ),
+                    operationLog = operationLog,
+                ),
+                intrusionRepository = intrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(snapshot = snapshot),
+                clock = FakeClock(3_500L),
+                idGenerator = { "evt-loc-ok" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val event = result.getOrNull()
+            assertNotNull(event)
+            assertEquals(-6.2088, event?.latitude ?: 0.0, 0.0001)
+            assertEquals(106.8456, event?.longitude ?: 0.0, 0.0001)
+            assertEquals(15.0f, event?.locationAccuracy ?: 0f, 0.001f)
+            assertEquals(3_400L, event?.locationTimestamp)
+            assertEquals(LocationSnapshot.SOURCE_FUSED_LAST_KNOWN, event?.locationSource)
+            assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+            assertEquals(EmailStatus.PENDING, event?.emailStatus)
+
+            val stored = intrusionRepo.storedEvents["evt-loc-ok"]
+            assertEquals(-6.2088, stored?.latitude ?: 0.0, 0.0001)
+            assertEquals(LocationSnapshot.SOURCE_FUSED_LAST_KNOWN, stored?.locationSource)
+            assertEquals(AlarmStatus.TRIGGERED, stored?.alarmStatus)
+
+            assertNull(intrusionRepo.insertedEvents.single().locationSource)
+            assertTrue(
+                operationLog.indexOf("insertEvent(evt-loc-ok, FAILED)") <
+                    operationLog.indexOf("updateLocation(evt-loc-ok, Fused Last Known)"),
+            )
+            assertTrue(
+                operationLog.indexOf("insertEvent(evt-loc-ok, FAILED)") <
+                    operationLog.indexOf("triggerSecurityAlarm(evt-loc-ok, 1)"),
+            )
+        }
+
+    @Test
+    fun `persists Permission Denied source when location permission is missing while keeping alarm intact`() =
+        runTest {
+            val intrusionRepo = FakeIntrusionRepository()
+            val alarmService = FakeSecurityAlarmService()
+            val locationCaptureService = FakeLocationCaptureService(
+                snapshot = LocationSnapshot(-6.2, 106.8, 10f, 1_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN),
+            )
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = intrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = false),
+                locationCaptureService = locationCaptureService,
+                clock = FakeClock(4_000L),
+                idGenerator = { "evt-loc-denied" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val event = result.getOrNull()
+            assertEquals(LocationSnapshot.SOURCE_PERMISSION_DENIED, event?.locationSource)
+            assertNull(event?.latitude)
+            assertNull(event?.longitude)
+            assertNull(event?.locationAccuracy)
+            assertNull(event?.locationTimestamp)
+            assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+            assertEquals(0, locationCaptureService.calls)
+            assertEquals(1, alarmService.triggerCalls.size)
+            assertEquals(
+                LocationSnapshot.SOURCE_PERMISSION_DENIED,
+                intrusionRepo.storedEvents["evt-loc-denied"]?.locationSource,
+            )
+        }
+
+    @Test
+    fun `persists Unavailable source when location returns null times out or throws while keeping alarm intact`() =
+        runTest {
+            val nullServiceRepo = FakeIntrusionRepository()
+            val nullServiceAlarm = FakeSecurityAlarmService()
+            val nullUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = nullServiceRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = nullServiceAlarm,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(snapshot = null),
+                clock = FakeClock(5_000L),
+                idGenerator = { "evt-loc-null" },
+            )
+
+            val nullResult = nullUseCase()
+            assertTrue(nullResult.isSuccess)
+            assertEquals(LocationSnapshot.SOURCE_UNAVAILABLE, nullResult.getOrNull()?.locationSource)
+            assertEquals(AlarmStatus.TRIGGERED, nullResult.getOrNull()?.alarmStatus)
+            assertEquals(1, nullServiceAlarm.triggerCalls.size)
+
+            val timeoutRepo = FakeIntrusionRepository()
+            val timeoutAlarm = FakeSecurityAlarmService()
+            val timeoutUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = timeoutRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = timeoutAlarm,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(
+                    onCapture = {
+                        delay(5_000L)
+                        LocationSnapshot(-6.2, 106.8, 10f, 5_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN)
+                    },
+                ),
+                clock = FakeClock(5_000L),
+                idGenerator = { "evt-loc-timeout" },
+            )
+
+            val timeoutResult = timeoutUseCase()
+            assertTrue(timeoutResult.isSuccess)
+            assertEquals(LocationSnapshot.SOURCE_UNAVAILABLE, timeoutResult.getOrNull()?.locationSource)
+            assertEquals(AlarmStatus.TRIGGERED, timeoutResult.getOrNull()?.alarmStatus)
+            assertEquals(1, timeoutAlarm.triggerCalls.size)
+
+            val throwingRepo = FakeIntrusionRepository()
+            val throwingAlarm = FakeSecurityAlarmService()
+            val throwingUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = throwingRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = throwingAlarm,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(
+                    onCapture = { throw SecurityException("Location revoked") },
+                ),
+                clock = FakeClock(5_000L),
+                idGenerator = { "evt-loc-throws" },
+            )
+
+            val throwingResult = throwingUseCase()
+            assertTrue(throwingResult.isSuccess)
+            assertEquals(LocationSnapshot.SOURCE_UNAVAILABLE, throwingResult.getOrNull()?.locationSource)
+            assertEquals(AlarmStatus.TRIGGERED, throwingResult.getOrNull()?.alarmStatus)
+            assertEquals(1, throwingAlarm.triggerCalls.size)
+        }
+
+    @Test
+    fun `still captures location when alarmEnabled is false`() = runTest {
+        val intrusionRepo = FakeIntrusionRepository()
+        val alarmService = FakeSecurityAlarmService()
+        val snapshot = LocationSnapshot(-6.2, 106.8, 12f, 6_000L, "LocationManager (gps)")
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    alarmEnabled = false,
+                    locationEnabled = true,
+                ),
+            ),
+            intrusionRepository = intrusionRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { false },
+            securityAlarmService = alarmService,
+            locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+            locationCaptureService = FakeLocationCaptureService(snapshot = snapshot),
+            clock = FakeClock(6_500L),
+            idGenerator = { "evt-loc-no-alarm" },
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        val event = result.getOrNull()
+        assertEquals(AlarmStatus.DISABLED, event?.alarmStatus)
+        assertEquals(-6.2, event?.latitude ?: 0.0, 0.0001)
+        assertEquals("LocationManager (gps)", event?.locationSource)
+        assertTrue(alarmService.triggerCalls.isEmpty())
+    }
+
+    @Test
+    fun `keeps alarm intact when updateLocation fails and rethrows CancellationException from location`() =
+        runTest {
+            val failingUpdateRepo = FakeIntrusionRepository(
+                updateLocationResult = Result.failure(DataError.Local(message = "updateLocation failed")),
+            )
+            val alarmService = FakeSecurityAlarmService()
+            val snapshot = LocationSnapshot(-6.2, 106.8, 10f, 7_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN)
+            val useCaseWithFailingUpdate = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = failingUpdateRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(snapshot = snapshot),
+                clock = FakeClock(7_000L),
+                idGenerator = { "evt-loc-update-fail" },
+            )
+
+            val result = useCaseWithFailingUpdate()
+            assertTrue(result.isSuccess)
+            assertEquals(AlarmStatus.TRIGGERED, result.getOrNull()?.alarmStatus)
+            assertNull(result.getOrNull()?.locationSource)
+            assertEquals(1, alarmService.triggerCalls.size)
+
+            val cancellingUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = false,
+                        locationEnabled = true,
+                    ),
+                ),
+                intrusionRepository = FakeIntrusionRepository(),
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = FakeSecurityAlarmService(),
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(
+                    onCapture = { throw CancellationException("location cancelled") },
+                ),
+                clock = FakeClock(7_500L),
+            )
+
+            var rethrown = false
+            try {
+                cancellingUseCase()
+            } catch (_: CancellationException) {
+                rethrown = true
+            }
+            assertTrue(rethrown)
+        }
+
     private class FakeClock(var now: Long) : Clock {
         override fun nowMillis(): Long = now
     }
@@ -453,6 +826,9 @@ class HandleFailedAuthAttemptUseCaseTest {
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
             operationLog?.add("recordSessionFailedAttempt($attemptCount, $timestamp)")
@@ -472,9 +848,11 @@ class HandleFailedAuthAttemptUseCaseTest {
     private class FakeIntrusionRepository(
         private val operationLog: MutableList<String>? = null,
         private val insertResult: Result<Unit> = Result.success(Unit),
+        private val updateLocationResult: Result<Unit> = Result.success(Unit),
     ) : IntrusionRepository {
         val insertedEvents = mutableListOf<IntrusionEvent>()
         val updateStatusCalls = mutableListOf<Pair<String, AlarmStatus>>()
+        val updateLocationCalls = mutableListOf<String>()
         val storedEvents = linkedMapOf<String, IntrusionEvent>()
 
         override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEvent>> =
@@ -500,6 +878,41 @@ class HandleFailedAuthAttemptUseCaseTest {
             val existing = storedEvents[id]
             if (existing != null) {
                 storedEvents[id] = existing.copy(alarmStatus = alarmStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> {
+            operationLog?.add("updateLocation($id, $locationSource)")
+            updateLocationCalls.add(id)
+            if (updateLocationResult.isFailure) {
+                return updateLocationResult
+            }
+            val existing = storedEvents[id]
+            if (existing != null) {
+                storedEvents[id] = existing.copy(
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationAccuracy = accuracy,
+                    locationTimestamp = locationTimestamp,
+                    locationSource = locationSource,
+                )
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateEmailStatus(id: String, emailStatus: EmailStatus): Result<Unit> {
+            operationLog?.add("updateEmailStatus($id, $emailStatus)")
+            val existing = storedEvents[id]
+            if (existing != null) {
+                storedEvents[id] = existing.copy(emailStatus = emailStatus)
             }
             return Result.success(Unit)
         }
@@ -553,5 +966,31 @@ class HandleFailedAuthAttemptUseCaseTest {
 
         override fun triggerTestAlarm(settings: SecuritySettings): Result<Unit> = Result.success(Unit)
         override fun cancelAllAlarms() = Unit
+    }
+
+    private class FakeLocationPermissionChecker(
+        private val anyPermission: Boolean,
+        private val finePermission: Boolean = anyPermission,
+    ) : LocationPermissionChecker {
+        var anyChecks = 0
+
+        override fun hasAnyLocationPermission(): Boolean {
+            anyChecks++
+            return anyPermission
+        }
+
+        override fun hasFineLocationPermission(): Boolean = finePermission
+    }
+
+    private class FakeLocationCaptureService(
+        private val snapshot: LocationSnapshot? = null,
+        private val onCapture: (suspend () -> LocationSnapshot?)? = null,
+    ) : LocationCaptureService {
+        var calls = 0
+
+        override suspend fun getLastKnownLocation(): LocationSnapshot? {
+            calls++
+            return onCapture?.invoke() ?: snapshot
+        }
     }
 }
