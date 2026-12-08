@@ -346,7 +346,7 @@ class HandleFailedAuthAttemptUseCase(
     }
 
     private companion object {
-        const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 1_500L
+        const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 3_000L
         const val CAMERA_CAPTURE_TIMEOUT_MILLIS = 4_000L
 
         val DefaultDisabledLocationPermissionChecker = object : LocationPermissionChecker {

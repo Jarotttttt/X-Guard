@@ -46,14 +46,13 @@ class AndroidCameraPermissionCheckerTest {
     }
 
     @Test
-    fun `manifest declares CAMERA permission and optional front camera without disallowed background or accessibility permissions`() {
+    fun `manifest declares CAMERA permission and optional front camera without accessibility permissions`() {
         val packageInfo = app.packageManager.getPackageInfo(
             app.packageName,
             PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS,
         )
         val permissions = packageInfo.requestedPermissions?.toSet().orEmpty()
         assertTrue(permissions.contains(Manifest.permission.CAMERA))
-        assertFalse(permissions.contains("android.permission.ACCESS_BACKGROUND_LOCATION"))
         assertFalse(permissions.contains(Manifest.permission.BIND_ACCESSIBILITY_SERVICE))
 
         val frontFeature = packageInfo.reqFeatures

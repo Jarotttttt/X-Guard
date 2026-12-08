@@ -74,6 +74,7 @@ class SettingsViewModel(
             locationEnabled = settings.locationEnabled,
             hasAnyLocationPermission = permissionReadiness.hasAnyLocationPermission,
             hasFineLocationPermission = permissionReadiness.hasFineLocationPermission,
+            hasBackgroundLocationPermission = permissionReadiness.hasBackgroundLocationPermission,
             alarmEnabled = settings.alarmEnabled,
             alarmSoundUri = settings.alarmSoundUri,
             alarmChannelVersion = settings.alarmChannelVersion,
@@ -103,6 +104,7 @@ class SettingsViewModel(
                 SettingsUiState(
                     hasAnyLocationPermission = currentPermissions.hasAnyLocationPermission,
                     hasFineLocationPermission = currentPermissions.hasFineLocationPermission,
+                    hasBackgroundLocationPermission = currentPermissions.hasBackgroundLocationPermission,
                     hasCameraPermission = currentPermissions.hasCameraPermission,
                     hasFrontCamera = currentPermissions.hasFrontCamera,
                     isDetectingTelegramChatId = currentFlags.isDetectingTelegramChatId,
@@ -123,6 +125,7 @@ class SettingsViewModel(
             initialValue = SettingsUiState(
                 hasAnyLocationPermission = permissionReadinessState.value.hasAnyLocationPermission,
                 hasFineLocationPermission = permissionReadinessState.value.hasFineLocationPermission,
+                hasBackgroundLocationPermission = permissionReadinessState.value.hasBackgroundLocationPermission,
                 hasCameraPermission = permissionReadinessState.value.hasCameraPermission,
                 hasFrontCamera = permissionReadinessState.value.hasFrontCamera,
                 readiness = permissionReadinessState.value.readiness,
@@ -243,6 +246,9 @@ class SettingsViewModel(
         viewModelScope.launch {
             val result = settingsRepository.setTelegramConfig(botToken = botToken, chatId = chatId)
             if (result.isSuccess) {
+                if (!botToken.isNullOrBlank() && !chatId.isNullOrBlank()) {
+                    settingsRepository.setTelegramEnabled(true)
+                }
                 clearFeedback()
             } else {
                 setSaveFailedFeedback()
@@ -468,6 +474,7 @@ class SettingsViewModel(
             ),
             hasAnyLocationPermission = locationPermissionChecker.hasAnyLocationPermission(),
             hasFineLocationPermission = locationPermissionChecker.hasFineLocationPermission(),
+            hasBackgroundLocationPermission = locationPermissionChecker.hasBackgroundLocationPermission(),
             hasCameraPermission = cameraPermissionChecker.hasCameraPermission(),
             hasFrontCamera = cameraPermissionChecker.hasFrontCamera(),
         )
@@ -476,6 +483,7 @@ class SettingsViewModel(
         val readiness: DeviceReadiness = DeviceReadiness(),
         val hasAnyLocationPermission: Boolean = false,
         val hasFineLocationPermission: Boolean = false,
+        val hasBackgroundLocationPermission: Boolean = true,
         val hasCameraPermission: Boolean = false,
         val hasFrontCamera: Boolean = true,
     )

@@ -210,6 +210,8 @@
     <string name="settings_location_permission_precise">Izin lokasi diberikan (presisi)</string>
     <string name="settings_location_permission_approximate">Izin lokasi diberikan (perkiraan)</string>
     <string name="settings_location_permission_denied">Izin lokasi belum diberikan</string>
+    <string name="settings_location_permission_background_needed">Izin lokasi latar belakang diperlukan agar koordinat tetap terekam saat layar terkunci.</string>
+    <string name="settings_location_action_allow_background">Izinkan Sepanjang Waktu</string>
     <string name="settings_section_alerts">Peringatan &amp; Alarm</string>
     <string name="settings_alarm_toggle_title">Aktifkan Alarm Keamanan</string>
     <string name="settings_alarm_toggle_body">Bunyikan notifikasi berprioritas tinggi saat ambang batas tercapai.</string>

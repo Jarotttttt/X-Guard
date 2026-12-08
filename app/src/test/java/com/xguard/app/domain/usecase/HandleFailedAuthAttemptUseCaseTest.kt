@@ -821,7 +821,7 @@ class HandleFailedAuthAttemptUseCaseTest {
         }
 
     @Test
-    fun `bounds location capture timeout to 1500ms`() = runTest {
+    fun `bounds location capture timeout to 3000ms`() = runTest {
         val intrusionRepo = FakeIntrusionRepository()
         val alarmService = FakeSecurityAlarmService()
         val useCase = HandleFailedAuthAttemptUseCase(
@@ -840,7 +840,7 @@ class HandleFailedAuthAttemptUseCaseTest {
             locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
             locationCaptureService = FakeLocationCaptureService(
                 onCapture = {
-                    delay(1_600L)
+                    delay(3_100L)
                     LocationSnapshot(-6.2, 106.8, 10f, 5_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN)
                 },
             ),

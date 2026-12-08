@@ -355,6 +355,7 @@ fun SettingsScreen(
                 locationEnabled = state.locationEnabled,
                 hasAnyLocationPermission = state.hasAnyLocationPermission,
                 hasFineLocationPermission = state.hasFineLocationPermission,
+                hasBackgroundLocationPermission = state.hasBackgroundLocationPermission,
                 cameraEnabled = state.cameraEnabled,
                 hasCameraPermission = state.hasCameraPermission,
                 hasFrontCamera = state.hasFrontCamera,
@@ -595,6 +596,7 @@ private fun EvidenceSettingsSection(
     locationEnabled: Boolean,
     hasAnyLocationPermission: Boolean,
     hasFineLocationPermission: Boolean,
+    hasBackgroundLocationPermission: Boolean,
     cameraEnabled: Boolean,
     hasCameraPermission: Boolean,
     hasFrontCamera: Boolean,
@@ -697,6 +699,22 @@ private fun EvidenceSettingsSection(
                         ) {
                             Text(text = stringResource(R.string.readiness_action_allow))
                         }
+                    }
+                }
+
+                if (locationEnabled && hasAnyLocationPermission && !hasBackgroundLocationPermission) {
+                    Text(
+                        text = stringResource(R.string.settings_location_permission_background_needed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.attentionRequired,
+                    )
+                    OutlinedButton(
+                        onClick = onRequestLocationPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(text = stringResource(R.string.settings_location_action_allow_background))
                     }
                 }
             }
