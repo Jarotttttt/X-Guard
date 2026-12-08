@@ -323,27 +323,6 @@ private fun EventDetailContent(
                 }
             }
         }
-
-        OutlinedButton(
-            onClick = onRequestDelete,
-            enabled = !isDeleting,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp),
-        ) {
-            Icon(
-                imageVector = XGuardIcons.Delete,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(end = 8.dp)
-                    .size(20.dp),
-            )
-            Text(text = stringResource(R.string.event_detail_action_delete))
-        }
     }
 }
 

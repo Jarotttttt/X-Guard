@@ -268,6 +268,12 @@ fun XGuardNavHost(
                     state = state,
                     onSelectFilter = viewModel::onSelectFilter,
                     onEventClick = viewModel::onEventClick,
+                    onEnterSelectionMode = viewModel::onEnterSelectionMode,
+                    onToggleEventSelection = viewModel::onToggleEventSelection,
+                    onSelectAll = viewModel::onSelectAll,
+                    onExitSelectionMode = viewModel::onExitSelectionMode,
+                    onDeleteSingleEvent = viewModel::onDeleteSingleEvent,
+                    onDeleteSelectedEvents = viewModel::onDeleteSelectedEvents,
                 )
             }
 

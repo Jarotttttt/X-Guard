@@ -64,7 +64,7 @@ class EventDetailScreenTest {
         composeTestRule.onNodeWithText("4 percobaan autentikasi gagal").assertIsDisplayed()
         composeTestRule.onNodeWithText("Alarm dipicu").assertIsDisplayed()
         composeTestRule.onNodeWithText("Indikator Break-in").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Perangkat berhasil dibuka pukul", substring = true)
+        composeTestRule.onNodeWithText("HP dibuka pukul", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Foto Penyusup").performScrollTo().assertIsDisplayed()
@@ -106,8 +106,7 @@ class EventDetailScreenTest {
     }
 
     @Test
-    fun `confirmation dialog invokes onDeleteConfirmed only when confirmed`() {
-        var deleteConfirmed = false
+    fun `does not render delete button inside event detail since deletion lives in history list`() {
         val event = IntrusionEvent(
             id = "evt-detail-3",
             timestamp = 1_765_100_000_000L,
@@ -120,21 +119,14 @@ class EventDetailScreenTest {
                 EventDetailScreen(
                     state = EventDetailUiState(event = event),
                     onBack = {},
-                    onDeleteConfirmed = { deleteConfirmed = true },
+                    onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
                     onSendTelegramAlert = {},
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Hapus Kejadian").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Hapus Kejadian Ini?").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Batal").performClick()
-        assertFalse(deleteConfirmed)
-
-        composeTestRule.onNodeWithText("Hapus Kejadian").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Hapus").performClick()
-        assertTrue(deleteConfirmed)
+        composeTestRule.onNodeWithText("Hapus Kejadian").assertDoesNotExist()
     }
 
     @Test

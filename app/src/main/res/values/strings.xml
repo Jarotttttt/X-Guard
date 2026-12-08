@@ -126,6 +126,15 @@
     <string name="history_telegram_pending">Menunggu Telegram</string>
     <string name="history_telegram_failed">Telegram gagal</string>
     <string name="history_loading">Memuat riwayat kejadian…</string>
+    <string name="history_action_select">Pilih</string>
+    <string name="history_action_select_all">Pilih Semua</string>
+    <string name="history_action_deselect_all">Batal Semua</string>
+    <string name="history_action_cancel_selection">Batal</string>
+    <string name="history_action_delete_selected">Hapus (%1$d)</string>
+    <string name="history_selected_count">%1$d dipilih</string>
+    <string name="history_swipe_delete_cd">Geser kiri untuk hapus</string>
+    <string name="history_delete_selected_dialog_title">Hapus %1$d Kejadian?</string>
+    <string name="history_delete_selected_dialog_body">Kejadian dan foto bukti yang dipilih akan dihapus permanen.</string>
 
     <!-- Event Detail -->
     <string name="event_detail_title">Detail Kejadian</string>
