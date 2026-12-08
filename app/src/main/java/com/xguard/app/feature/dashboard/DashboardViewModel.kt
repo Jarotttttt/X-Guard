@@ -9,11 +9,13 @@ import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.ResolveProtectionStateUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -58,7 +60,17 @@ class DashboardViewModel(
             readiness = readiness,
             isUpdatingProtection = isUpdating,
         )
-    }.stateIn(
+    }
+        .catch { throwable ->
+            if (throwable is CancellationException) throw throwable
+            emit(
+                DashboardUiState(
+                    readiness = readinessState.value,
+                    isUpdatingProtection = updatingProtectionState.value,
+                ),
+            )
+        }
+        .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = DashboardUiState(

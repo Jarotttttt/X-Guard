@@ -110,13 +110,21 @@ class SettingsRepositoryImplTest {
         assertEquals("content://media/internal/audio/media/42", afterFirst.alarmSoundUri)
         assertEquals(2, afterFirst.alarmChannelVersion)
 
-        val secondVersion = repository.updateAlarmSound(null)
+        val secondVersion = repository.updateAlarmSound(SecuritySettings.SILENT_SOUND_URI)
         assertTrue(secondVersion.isSuccess)
         assertEquals(3, secondVersion.getOrNull())
 
-        val afterSecond = repository.getCurrentSettings().getOrThrow()
-        assertNull(afterSecond.alarmSoundUri)
-        assertEquals(3, afterSecond.alarmChannelVersion)
+        val afterSilent = repository.getCurrentSettings().getOrThrow()
+        assertEquals(SecuritySettings.SILENT_SOUND_URI, afterSilent.alarmSoundUri)
+        assertEquals(3, afterSilent.alarmChannelVersion)
+
+        val thirdVersion = repository.updateAlarmSound(null)
+        assertTrue(thirdVersion.isSuccess)
+        assertEquals(4, thirdVersion.getOrNull())
+
+        val afterDefault = repository.getCurrentSettings().getOrThrow()
+        assertNull(afterDefault.alarmSoundUri)
+        assertEquals(4, afterDefault.alarmChannelVersion)
     }
 
     @Test

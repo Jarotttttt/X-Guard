@@ -18,6 +18,7 @@ data class SecuritySettings(
         const val MAX_THRESHOLD = 10
         const val DEFAULT_THRESHOLD = 3
         const val DEFAULT_RETENTION_DAYS = 30
+        const val SILENT_SOUND_URI = ""
 
         fun normalizeThreshold(value: Int): Int = value.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
 

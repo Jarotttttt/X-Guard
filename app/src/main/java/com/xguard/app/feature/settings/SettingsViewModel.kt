@@ -12,11 +12,13 @@ import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.worker.maintenance.RetentionScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -65,17 +67,31 @@ class SettingsViewModel(
             isTestingAlarm = flags.isTestingAlarm,
             feedback = feedback,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = SettingsUiState(readiness = readinessState.value),
-    )
+    }
+        .catch { throwable ->
+            if (throwable is CancellationException) throw throwable
+            emit(
+                SettingsUiState(
+                    readiness = readinessState.value,
+                    isDeletingAll = actionFlagsState.value.isDeletingAll,
+                    isTestingAlarm = actionFlagsState.value.isTestingAlarm,
+                    feedback = SettingsFeedback.SAVE_FAILED,
+                ),
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = SettingsUiState(readiness = readinessState.value),
+        )
 
     fun onProtectionToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setProtectionEnabled(enabled)
-            if (result.isFailure) {
-                feedbackState.value = SettingsFeedback.SAVE_FAILED
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
             }
         }
     }
@@ -84,8 +100,10 @@ class SettingsViewModel(
         viewModelScope.launch {
             val normalized = SecuritySettings.normalizeThreshold(threshold)
             val result = settingsRepository.setAttemptThreshold(normalized)
-            if (result.isFailure) {
-                feedbackState.value = SettingsFeedback.SAVE_FAILED
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
             }
         }
     }
@@ -115,6 +133,7 @@ class SettingsViewModel(
                 ?: SecuritySettings.DEFAULT_RETENTION_DAYS
             val result = settingsRepository.setRetentionDays(normalized)
             if (result.isSuccess) {
+                feedbackState.value = SettingsFeedback.NONE
                 if (normalized < previousDays) {
                     retentionScheduler.triggerImmediateCleanup()
                 }
@@ -127,8 +146,10 @@ class SettingsViewModel(
     fun onAlarmToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setAlarmEnabled(enabled)
-            if (result.isFailure) {
-                feedbackState.value = SettingsFeedback.SAVE_FAILED
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
             }
         }
     }
@@ -213,7 +234,17 @@ class SettingsViewModel(
     }
 
     fun refreshReadiness() {
-        readinessState.value = readDeviceReadiness()
+        val updated = readDeviceReadiness()
+        readinessState.value = updated
+        when (feedbackState.value) {
+            SettingsFeedback.ADMIN_DEACTIVATED -> if (updated.isDeviceAdminActive) {
+                feedbackState.value = SettingsFeedback.NONE
+            }
+            SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED -> if (updated.canPostNotifications) {
+                feedbackState.value = SettingsFeedback.NONE
+            }
+            else -> Unit
+        }
     }
 
     private fun readDeviceReadiness(): DeviceReadiness = DeviceReadiness(

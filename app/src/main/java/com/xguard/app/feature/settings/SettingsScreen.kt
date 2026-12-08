@@ -3,6 +3,7 @@ package com.xguard.app.feature.settings
 import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
@@ -808,6 +809,9 @@ private fun resolveAlarmSoundLabel(
     context: Context,
     soundUri: String?,
 ): String {
+    if (soundUri == SecuritySettings.SILENT_SOUND_URI) {
+        return stringResource(R.string.settings_alarm_sound_silent)
+    }
     if (soundUri.isNullOrBlank()) {
         return stringResource(R.string.settings_alarm_sound_default)
     }
@@ -823,6 +827,7 @@ fun createRingtonePickerIntent(
     currentSoundUri: String?,
     pickerTitle: String,
 ): Intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+    val defaultNotificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
     putExtra(
         RingtoneManager.EXTRA_RINGTONE_TYPE,
         RingtoneManager.TYPE_NOTIFICATION or RingtoneManager.TYPE_ALARM,
@@ -830,7 +835,12 @@ fun createRingtonePickerIntent(
     putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, pickerTitle)
     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
     putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-    val existingUri = currentSoundUri?.takeIf { it.isNotBlank() }?.toUri()
+    putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultNotificationUri)
+    val existingUri: Uri? = when {
+        currentSoundUri == SecuritySettings.SILENT_SOUND_URI -> null
+        currentSoundUri.isNullOrBlank() -> defaultNotificationUri
+        else -> currentSoundUri.toUri()
+    }
     putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
 }
 

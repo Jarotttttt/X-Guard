@@ -2,6 +2,7 @@ package com.xguard.app.feature.dashboard
 
 import android.content.Intent
 import app.cash.turbine.test
+import com.xguard.app.core.common.DataError
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EmailStatus
@@ -19,6 +20,7 @@ import com.xguard.app.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -158,6 +160,44 @@ class DashboardViewModelTest {
             }
         }
 
+    @Test
+    fun `catches upstream DataError Local without crashing viewModelScope`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    onboardingCompleted = true,
+                    protectionEnabled = true,
+                ),
+            )
+            val failingIntrusionRepo = FakeIntrusionRepository(
+                eventCountFlowOverride = flow {
+                    emit(2)
+                    throw DataError.Local(message = "database corrupt")
+                },
+            )
+            val adminController = FakeDeviceAdminController(active = true)
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                intrusionRepository = failingIntrusionRepo,
+                adminController = adminController,
+            )
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val fallback = expectMostRecentItem()
+                assertEquals(ProtectionState.Disabled, fallback.protectionState)
+                assertEquals(0, fallback.totalEventCount)
+                assertTrue(fallback.readiness.isDeviceAdminActive)
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            viewModel.effects.test {
+                viewModel.onLatestEventClick("evt-after-error")
+                assertEquals(DashboardEffect.NavigateToEventDetail("evt-after-error"), awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         intrusionRepository: FakeIntrusionRepository = FakeIntrusionRepository(),
@@ -206,6 +246,7 @@ class DashboardViewModelTest {
     private class FakeIntrusionRepository(
         eventCount: Int = 0,
         latestEvent: IntrusionEvent? = null,
+        private val eventCountFlowOverride: Flow<Int>? = null,
     ) : IntrusionRepository {
         private val countFlow = MutableStateFlow(eventCount)
         private val latestFlow = MutableStateFlow(latestEvent)
@@ -213,7 +254,7 @@ class DashboardViewModelTest {
         override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEvent>> =
             MutableStateFlow(emptyList())
 
-        override fun observeEventCount(): Flow<Int> = countFlow
+        override fun observeEventCount(): Flow<Int> = eventCountFlowOverride ?: countFlow
         override fun observeLatestEvent(): Flow<IntrusionEvent?> = latestFlow
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(null)
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)

@@ -68,10 +68,11 @@ class SettingsRepositoryImpl(
                     ?: DEFAULT_ALARM_CHANNEL_VERSION)
                     .coerceAtLeast(DEFAULT_ALARM_CHANNEL_VERSION)
                 prefs[PreferencesKeys.ALARM_CHANNEL_VERSION] = currentVersion + 1
-                if (soundUri == null) {
-                    prefs.remove(PreferencesKeys.ALARM_SOUND_URI)
-                } else {
-                    prefs[PreferencesKeys.ALARM_SOUND_URI] = soundUri
+                when (soundUri) {
+                    null -> prefs.remove(PreferencesKeys.ALARM_SOUND_URI)
+                    SecuritySettings.SILENT_SOUND_URI ->
+                        prefs[PreferencesKeys.ALARM_SOUND_URI] = SecuritySettings.SILENT_SOUND_URI
+                    else -> prefs[PreferencesKeys.ALARM_SOUND_URI] = soundUri
                 }
             }
             updatedPrefs[PreferencesKeys.ALARM_CHANNEL_VERSION]

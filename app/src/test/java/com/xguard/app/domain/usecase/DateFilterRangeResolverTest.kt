@@ -74,7 +74,7 @@ class DateFilterRangeResolverTest {
     }
 
     @Test
-    fun `resolve Last7Days and Last30Days compute exact rolling windows ending at now`() {
+    fun `resolve Last7Days and Last30Days compute open-ended rolling windows starting 7 and 30 days ago`() {
         val now = Instant.parse("2026-12-07T15:30:45.123Z").toEpochMilli()
         val resolver = DateFilterRangeResolver(
             clock = FakeClock(now),
@@ -84,8 +84,10 @@ class DateFilterRangeResolverTest {
         val last7Days = resolver.resolve(DateFilter.Last7Days)
         val last30Days = resolver.resolve(DateFilter.Last30Days)
 
-        assertEquals(TimeRange(now - 7L * 86_400_000L, now), last7Days)
-        assertEquals(TimeRange(now - 30L * 86_400_000L, now), last30Days)
+        assertEquals(TimeRange(now - 7L * 86_400_000L, null), last7Days)
+        assertNull(last7Days.endMillis)
+        assertEquals(TimeRange(now - 30L * 86_400_000L, null), last30Days)
+        assertNull(last30Days.endMillis)
     }
 
     @Test

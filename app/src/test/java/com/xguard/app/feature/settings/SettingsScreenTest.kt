@@ -13,10 +13,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -260,5 +262,71 @@ class SettingsScreenTest {
         assertEquals(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, channelIntent.action)
         assertEquals(context.packageName, channelIntent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
         assertEquals("xguard_security_alarm_v2", channelIntent.getStringExtra(Settings.EXTRA_CHANNEL_ID))
+
+        val defaultNotificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val defaultRingtoneIntent = createRingtonePickerIntent(
+            currentSoundUri = null,
+            pickerTitle = "Pilih Nada",
+        )
+        assertTrue(defaultRingtoneIntent.getBooleanExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false))
+        assertTrue(defaultRingtoneIntent.getBooleanExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false))
+        assertEquals(
+            defaultNotificationUri,
+            IntentCompat.getParcelableExtra(
+                defaultRingtoneIntent,
+                RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI,
+                Uri::class.java,
+            ),
+        )
+        assertEquals(
+            defaultNotificationUri,
+            IntentCompat.getParcelableExtra(
+                defaultRingtoneIntent,
+                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                Uri::class.java,
+            ),
+        )
+
+        val silentRingtoneIntent = createRingtonePickerIntent(
+            currentSoundUri = SecuritySettings.SILENT_SOUND_URI,
+            pickerTitle = "Pilih Nada",
+        )
+        assertTrue(silentRingtoneIntent.hasExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI))
+        assertNull(
+            IntentCompat.getParcelableExtra(
+                silentRingtoneIntent,
+                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                Uri::class.java,
+            ),
+        )
+    }
+
+    @Test
+    fun `renders silent alarm sound label when alarmSoundUri is SILENT_SOUND_URI`() {
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        alarmSoundUri = SecuritySettings.SILENT_SOUND_URI,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Hening (tanpa suara)")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

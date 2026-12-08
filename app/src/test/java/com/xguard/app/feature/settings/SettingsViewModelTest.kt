@@ -12,6 +12,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.turbine.test
 import com.xguard.app.core.common.Clock
+import com.xguard.app.core.common.DataError
 import com.xguard.app.core.notifications.NotificationChannelManager
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
@@ -31,6 +32,7 @@ import com.xguard.app.worker.maintenance.XGuardWorkerFactory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -223,6 +225,134 @@ class SettingsViewModelTest {
             }
         }
 
+    @Test
+    fun `catches upstream DataError Local on settings flow and emits SAVE_FAILED without crashing`() =
+        runTest(mainRule.dispatcher) {
+            val failingRepo = FakeSettingsRepository(
+                settingsFlowOverride = flow {
+                    throw DataError.Local(message = "datastore read failed")
+                },
+            )
+            val viewModel = createViewModel(settingsRepository = failingRepo)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val state = expectMostRecentItem()
+                assertEquals(SettingsFeedback.SAVE_FAILED, state.feedback)
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            viewModel.effects.test {
+                viewModel.onActivateDeviceAdmin()
+                assertEquals(SettingsEffect.RequestDeviceAdminActivation, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `clears stale SAVE_FAILED banner after subsequent successful preference updates`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, retentionDays = 30),
+            )
+            val viewModel = createViewModel(settingsRepository = settingsRepo)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                settingsRepo.failNextWrite = true
+                viewModel.onProtectionToggled(true)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.SAVE_FAILED, expectMostRecentItem().feedback)
+
+                viewModel.onProtectionToggled(true)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.NONE, expectMostRecentItem().feedback)
+
+                settingsRepo.failNextWrite = true
+                viewModel.onThresholdChanged(5)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.SAVE_FAILED, expectMostRecentItem().feedback)
+
+                viewModel.onThresholdChanged(5)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.NONE, expectMostRecentItem().feedback)
+
+                settingsRepo.failNextWrite = true
+                viewModel.onRetentionDaysSelected(7)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.SAVE_FAILED, expectMostRecentItem().feedback)
+
+                viewModel.onRetentionDaysSelected(7)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.NONE, expectMostRecentItem().feedback)
+
+                settingsRepo.failNextWrite = true
+                viewModel.onAlarmToggled(false)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.SAVE_FAILED, expectMostRecentItem().feedback)
+
+                viewModel.onAlarmToggled(false)
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.NONE, expectMostRecentItem().feedback)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `clears stale ADMIN_DEACTIVATED and NOTIFICATION_PERMISSION_REQUIRED banners when readiness recovers`() =
+        runTest(mainRule.dispatcher) {
+            val adminController = FakeDeviceAdminController(active = true)
+            var canPostNotifications = false
+            val viewModel = createViewModel(
+                adminController = adminController,
+                permissionChecker = NotificationPermissionChecker { canPostNotifications },
+            )
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.onDeactivateDeviceAdmin()
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.ADMIN_DEACTIVATED, expectMostRecentItem().feedback)
+
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                assertEquals(SettingsFeedback.ADMIN_DEACTIVATED, viewModel.uiState.value.feedback)
+
+                adminController.active = true
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                val afterAdminRestored = expectMostRecentItem()
+                assertTrue(afterAdminRestored.readiness.isDeviceAdminActive)
+                assertEquals(SettingsFeedback.NONE, afterAdminRestored.feedback)
+
+                viewModel.onTestAlarm()
+                advanceUntilIdle()
+                assertEquals(
+                    SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED,
+                    expectMostRecentItem().feedback,
+                )
+
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                assertEquals(
+                    SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED,
+                    viewModel.uiState.value.feedback,
+                )
+
+                canPostNotifications = true
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                val afterNotificationGranted = expectMostRecentItem()
+                assertTrue(afterNotificationGranted.readiness.canPostNotifications)
+                assertEquals(SettingsFeedback.NONE, afterNotificationGranted.feedback)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         intrusionRepository: FakeIntrusionRepository = FakeIntrusionRepository(),
@@ -268,28 +398,33 @@ class SettingsViewModelTest {
 
     private class FakeSettingsRepository(
         initialSettings: SecuritySettings = SecuritySettings(),
+        private val settingsFlowOverride: Flow<SecuritySettings>? = null,
     ) : SettingsRepository {
         var current: SecuritySettings = initialSettings
         var resetAllCalled: Boolean = false
+        var failNextWrite: Boolean = false
         private val flow = MutableStateFlow(initialSettings)
-        override val settings: Flow<SecuritySettings> = flow
+        override val settings: Flow<SecuritySettings> = settingsFlowOverride ?: flow
 
         override suspend fun getCurrentSettings(): Result<SecuritySettings> = Result.success(current)
         override suspend fun setOnboardingCompleted(completed: Boolean): Result<Unit> = Result.success(Unit)
 
         override suspend fun setProtectionEnabled(enabled: Boolean): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
             current = current.copy(protectionEnabled = enabled)
             flow.value = current
             return Result.success(Unit)
         }
 
         override suspend fun setAttemptThreshold(threshold: Int): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
             current = current.copy(attemptThreshold = SecuritySettings.normalizeThreshold(threshold))
             flow.value = current
             return Result.success(Unit)
         }
 
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
             current = current.copy(alarmEnabled = enabled)
             flow.value = current
             return Result.success(Unit)
@@ -306,9 +441,16 @@ class SettingsViewModelTest {
         }
 
         override suspend fun setRetentionDays(days: Int): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
             current = current.copy(retentionDays = SecuritySettings.normalizeRetentionDays(days))
             flow.value = current
             return Result.success(Unit)
+        }
+
+        private fun consumeWriteFailure(): Boolean {
+            if (!failNextWrite) return false
+            failNextWrite = false
+            return true
         }
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> =

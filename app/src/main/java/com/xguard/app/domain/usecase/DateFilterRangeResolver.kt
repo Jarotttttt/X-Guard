@@ -26,11 +26,11 @@ class DateFilterRangeResolver(
             }
             DateFilter.Last7Days -> TimeRange(
                 startMillis = now - 7L * DAY_IN_MILLIS,
-                endMillis = now,
+                endMillis = null,
             )
             DateFilter.Last30Days -> TimeRange(
                 startMillis = now - 30L * DAY_IN_MILLIS,
-                endMillis = now,
+                endMillis = null,
             )
             is DateFilter.CustomRange -> {
                 val normalizedStartMillis = minOf(filter.startMillis, filter.endMillis)

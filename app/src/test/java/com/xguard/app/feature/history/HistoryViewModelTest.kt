@@ -115,6 +115,17 @@ class HistoryViewModelTest {
                 assertEquals(DateFilter.Last7Days, sevenDaysState.selectedFilter)
                 assertEquals(listOf("evt-today", "evt-3d"), sevenDaysState.events.map { it.id })
 
+                val newEventAfterFilterSelected = createEvent(
+                    id = "evt-new",
+                    timestamp = nowMillis + 60_000L,
+                )
+                repo.addEvent(newEventAfterFilterSelected)
+                advanceUntilIdle()
+                assertEquals(
+                    listOf("evt-new", "evt-today", "evt-3d"),
+                    expectMostRecentItem().events.map { it.id },
+                )
+
                 val customStart = LocalDateTime.of(2026, 11, 15, 0, 0)
                     .toInstant(ZoneOffset.UTC)
                     .toEpochMilli()
@@ -189,6 +200,10 @@ class HistoryViewModelTest {
         initialEvents: List<IntrusionEvent> = emptyList(),
     ) : IntrusionRepository {
         private val eventsFlow = MutableStateFlow(initialEvents.sortedByDescending { it.timestamp })
+
+        fun addEvent(event: IntrusionEvent) {
+            eventsFlow.value = (eventsFlow.value + event).sortedByDescending { it.timestamp }
+        }
 
         override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEvent>> =
             eventsFlow.map { events ->

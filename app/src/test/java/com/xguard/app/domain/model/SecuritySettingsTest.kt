@@ -37,5 +37,6 @@ class SecuritySettingsTest {
         assertEquals(0, settings.sessionFailedAttempts)
         assertNull(settings.sessionStartedAt)
         assertNull(settings.lastAuthSuccessAt)
+        assertEquals("", SecuritySettings.SILENT_SOUND_URI)
     }
 }

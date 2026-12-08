@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.RingtoneManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.xguard.app.domain.model.SecuritySettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -47,8 +49,27 @@ class NotificationChannelManagerTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
         assertEquals(Notification.VISIBILITY_PRIVATE, channel.lockscreenVisibility)
         assertTrue(channel.shouldVibrate())
+        assertEquals(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+            channel.sound,
+        )
         assertEquals(AudioAttributes.USAGE_NOTIFICATION, channel.audioAttributes.usage)
         assertEquals(AudioAttributes.CONTENT_TYPE_SONIFICATION, channel.audioAttributes.contentType)
+    }
+
+    @Test
+    fun `ensureChannel sets null channel sound when silent URI is selected`() {
+        val channelId = channelManager.ensureChannel(
+            version = 4,
+            soundUri = SecuritySettings.SILENT_SOUND_URI,
+        )
+
+        assertEquals("xguard_security_alarm_v4", channelId)
+        val channel = notificationManager.getNotificationChannel("xguard_security_alarm_v4")
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertNull(channel.sound)
+        assertNull(channel.audioAttributes)
     }
 
     @Test

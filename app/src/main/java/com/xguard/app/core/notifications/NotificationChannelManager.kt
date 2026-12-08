@@ -6,8 +6,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.RingtoneManager
-import android.net.Uri
+import androidx.core.net.toUri
 import com.xguard.app.R
+import com.xguard.app.domain.model.SecuritySettings
 
 class NotificationChannelManager(
     context: Context,
@@ -22,15 +23,6 @@ class NotificationChannelManager(
     fun ensureChannel(version: Int, soundUri: String?): String {
         val channelId = channelIdFor(version)
         val manager = notificationManager ?: return channelId
-        val resolvedSound = soundUri
-            ?.takeIf { it.isNotBlank() }
-            ?.let(Uri::parse)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
 
         val channel = NotificationChannel(
             channelId,
@@ -40,7 +32,19 @@ class NotificationChannelManager(
             description = appContext.getString(R.string.notification_channel_alarm_description)
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-            setSound(resolvedSound, audioAttributes)
+            if (soundUri == SecuritySettings.SILENT_SOUND_URI) {
+                setSound(null, null)
+            } else {
+                val resolvedSound = soundUri
+                    ?.takeIf { it.isNotBlank() }
+                    ?.toUri()
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                setSound(resolvedSound, audioAttributes)
+            }
         }
         manager.createNotificationChannel(channel)
         return channelId

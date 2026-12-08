@@ -2,6 +2,7 @@ package com.xguard.app.navigation
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,12 +30,14 @@ import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.service.alarm.SecurityAlarmService
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -43,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivity
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -286,10 +290,9 @@ class XGuardNavigationTest {
         }
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        val startedPicker = waitForNextStartedActivityForResult()
+        assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         scenario?.onActivity { activity ->
-            val startedPicker = shadowOf(activity).nextStartedActivityForResult
-            assertNotNull(startedPicker)
-            assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
             val resultData = Intent().apply {
                 putExtra(
                     RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
@@ -328,14 +331,10 @@ class XGuardNavigationTest {
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
 
-        var launchedPickerIntent: Intent? = null
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
-        scenario?.onActivity { activity ->
-            val startedPicker = shadowOf(activity).nextStartedActivityForResult
-            assertNotNull(startedPicker)
-            assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
-            launchedPickerIntent = startedPicker.intent
-        }
+        val startedPicker = waitForNextStartedActivityForResult()
+        assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
+        val launchedPickerIntent = startedPicker.intent
 
         scenario?.recreate()
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
@@ -349,7 +348,7 @@ class XGuardNavigationTest {
                 )
             }
             shadowOf(activity).receiveResult(
-                requireNotNull(launchedPickerIntent),
+                launchedPickerIntent,
                 Activity.RESULT_OK,
                 resultData,
             )
@@ -360,6 +359,81 @@ class XGuardNavigationTest {
             app.container.settingsRepository.getCurrentSettings().getOrThrow()
         }
         assertEquals(expectedUri, updatedSettings.alarmSoundUri)
+    }
+
+    @Test
+    fun `Settings ringtone picker selecting silent persists empty URI clears channel sound and displays silent label`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Nada Alarm")
+
+        composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        val startedPicker = waitForNextStartedActivityForResult()
+        assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
+        scenario?.onActivity { activity ->
+            val silentResult = Intent().apply {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, null as Uri?)
+            }
+            shadowOf(activity).receiveResult(startedPicker.intent, Activity.RESULT_OK, silentResult)
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Hening (tanpa suara)")
+        composeTestRule.onNodeWithText("Hening (tanpa suara)").performScrollTo().assertIsDisplayed()
+
+        val updatedSettings = runBlocking {
+            app.container.settingsRepository.getCurrentSettings().getOrThrow()
+        }
+        assertEquals(SecuritySettings.SILENT_SOUND_URI, updatedSettings.alarmSoundUri)
+        val notificationManager = app.getSystemService(NotificationManager::class.java)
+        val channel = notificationManager.getNotificationChannel(
+            "xguard_security_alarm_v${updatedSettings.alarmChannelVersion}",
+        )
+        assertNotNull(channel)
+        assertNull(channel.sound)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings falls back to app notification settings when POST_NOTIFICATIONS is permanently denied`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Izinkan Notifikasi")
+
+        composeTestRule.onNodeWithText("Izinkan Notifikasi").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val permissionRequest = shadowOf(activity).lastRequestedPermission
+            assertNotNull(permissionRequest)
+            shadowOf(activity).clearNextStartedActivities()
+            shadowOf(activity).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                intArrayOf(PackageManager.PERMISSION_DENIED),
+            )
+
+            val settingsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(settingsIntent)
+            assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, settingsIntent.action)
+            assertEquals(app.packageName, settingsIntent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
+        }
+
+        composeTestRule.onNodeWithText("Izinkan Notifikasi").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val repeatSettingsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(repeatSettingsIntent)
+            assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, repeatSettingsIntent.action)
+            assertEquals(app.packageName, repeatSettingsIntent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
+        }
     }
 
     private fun completeOnboardingFlow() {
@@ -391,6 +465,21 @@ class XGuardNavigationTest {
         photoStatus = PhotoStatus.NOT_ENABLED,
         emailStatus = EmailStatus.NOT_CONFIGURED,
     )
+
+    private fun waitForNextStartedActivityForResult(
+        timeoutMillis: Long = 5_000L,
+    ): ShadowActivity.IntentForResult {
+        var started: ShadowActivity.IntentForResult? = null
+        composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+            scenario?.onActivity { activity ->
+                if (started == null) {
+                    started = shadowOf(activity).nextStartedActivityForResult
+                }
+            }
+            started != null
+        }
+        return requireNotNull(started)
+    }
 
     private fun ComposeTestRule.waitUntilTextDisplayed(
         text: String,

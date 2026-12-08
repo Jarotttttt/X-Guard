@@ -182,6 +182,7 @@
     <string name="settings_alarm_toggle_body">Bunyikan notifikasi berprioritas tinggi saat ambang batas tercapai.</string>
     <string name="settings_alarm_sound_title">Nada Alarm</string>
     <string name="settings_alarm_sound_default">Nada notifikasi default sistem</string>
+    <string name="settings_alarm_sound_silent">Hening (tanpa suara)</string>
     <string name="settings_alarm_sound_custom">Nada alarm pilihan khusus</string>
     <string name="settings_alarm_sound_picker_title">Pilih Nada Alarm X-Guard</string>
     <string name="settings_action_test_alarm">Uji Alarm</string>

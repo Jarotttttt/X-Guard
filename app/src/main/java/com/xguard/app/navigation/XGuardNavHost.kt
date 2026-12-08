@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
@@ -31,11 +32,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -377,11 +382,23 @@ private fun rememberNotificationPermissionLauncher(
     onResult: () -> Unit,
 ): () -> Unit {
     val context = LocalContext.current
+    val activity = context.findActivity()
     val latestOnResult by rememberUpdatedState(onResult)
+    var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) {
+    ) { isGranted ->
         latestOnResult()
+        if (!isGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val shouldShowRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                )
+            if (!shouldShowRationale) {
+                openAppNotificationSettings(context)
+            }
+        }
     }
     return {
         val needsRuntimePrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -390,7 +407,17 @@ private fun rememberNotificationPermissionLauncher(
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         if (needsRuntimePrompt) {
-            runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            val shouldShowRationaleBefore = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                )
+            if (hasRequestedOnce && !shouldShowRationaleBefore) {
+                openAppNotificationSettings(context)
+            } else {
+                runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    .onSuccess { hasRequestedOnce = true }
+            }
         } else {
             openAppNotificationSettings(context)
         }
@@ -414,7 +441,7 @@ private fun rememberRingtonePickerLauncher(
                     Uri::class.java,
                 )
             }
-            latestOnSoundSelected(pickedUri?.toString())
+            latestOnSoundSelected(pickedUri?.toString() ?: SecuritySettings.SILENT_SOUND_URI)
         }
     }
     return { currentSoundUri ->
@@ -536,4 +563,10 @@ private fun startActivityWithFallback(
     } catch (_: ActivityNotFoundException) {
         runCatching { launch(fallbackIntent()) }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
