@@ -74,8 +74,6 @@ import com.xguard.app.feature.settings.SettingsViewModel
 import com.xguard.app.feature.settings.createChannelNotificationSettingsIntent
 import com.xguard.app.feature.settings.createRingtonePickerIntent
 import com.xguard.app.service.admin.DeviceAdminController
-import com.xguard.app.service.email.EmailComposerIntentFactory
-import com.xguard.app.service.email.EmailReportDraft
 import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -114,8 +112,7 @@ fun XGuardNavHost(
 
     val dashboardSaveErrorText = stringResource(R.string.dashboard_feedback_save_failed)
     val eventDeleteErrorText = stringResource(R.string.event_detail_feedback_delete_failed)
-    val emailChooserTitle = stringResource(R.string.event_detail_email_chooser_title)
-    val emailComposerErrorText = stringResource(R.string.event_detail_feedback_email_failed)
+    val telegramSendErrorText = stringResource(R.string.event_detail_feedback_telegram_failed)
     val mapsLaunchErrorText = stringResource(R.string.event_detail_feedback_maps_failed)
     val adminExplanation = stringResource(R.string.device_admin_activation_explanation)
     val ringtonePickerTitle = stringResource(R.string.settings_alarm_sound_picker_title)
@@ -304,21 +301,8 @@ fun XGuardNavHost(
                                     snackbarHostState.showSnackbar(mapsLaunchErrorText)
                                 }
                             }
-                            is EventDetailEffect.OpenEmailComposer -> {
-                                val launched = launchEmailComposer(
-                                    context = context,
-                                    emailComposerIntentFactory = container.emailComposerIntentFactory,
-                                    draft = effect.draft,
-                                    chooserTitle = emailChooserTitle,
-                                )
-                                if (launched) {
-                                    viewModel.onEmailComposerLaunched()
-                                } else {
-                                    viewModel.onEmailComposerFailed()
-                                }
-                            }
-                            EventDetailEffect.ShowEmailComposerError ->
-                                snackbarHostState.showSnackbar(emailComposerErrorText)
+                            EventDetailEffect.ShowTelegramError ->
+                                snackbarHostState.showSnackbar(telegramSendErrorText)
                         }
                     }
                 }
@@ -328,7 +312,7 @@ fun XGuardNavHost(
                     onBack = { popBackOrDashboard(navController) },
                     onDeleteConfirmed = viewModel::onDeleteConfirmed,
                     onOpenLocationInMaps = viewModel::onOpenLocationInMaps,
-                    onSendEmailReport = viewModel::onSendEmailReport,
+                    onSendTelegramAlert = viewModel::onSendTelegramAlert,
                 )
             }
 
@@ -391,8 +375,8 @@ fun XGuardNavHost(
                     onTestAlarm = viewModel::onTestAlarm,
                     onOpenChannelSettings = viewModel::onOpenChannelSettings,
                     onRequestNotificationPermission = viewModel::onRequestNotificationPermission,
-                    onEmailToggled = viewModel::onEmailToggled,
-                    onEmailRecipientSaved = viewModel::onEmailRecipientSaved,
+                    onTelegramToggled = viewModel::onTelegramToggled,
+                    onTelegramConfigSaved = viewModel::onTelegramConfigSaved,
                     onDeleteAllConfirmed = viewModel::onDeleteAllConfirmed,
                     onRefreshReadiness = viewModel::refreshReadiness,
                     onOpenLockScreenSettings = { openSecuritySettings(context) },
@@ -675,23 +659,6 @@ private fun openLocationInMaps(
     )
     return tryLaunchResolvableIntent(context, geoIntent) ||
         tryLaunchResolvableIntent(context, webIntent)
-}
-
-private fun launchEmailComposer(
-    context: Context,
-    emailComposerIntentFactory: EmailComposerIntentFactory,
-    draft: EmailReportDraft,
-    chooserTitle: CharSequence,
-): Boolean {
-    val directIntent = emailComposerIntentFactory.createDirectEmailIntent(draft)
-    if (directIntent.resolveActivity(context.packageManager) == null) {
-        return false
-    }
-    val chooserIntent = emailComposerIntentFactory.createComposerIntent(
-        draft = draft,
-        chooserTitle = chooserTitle,
-    )
-    return launchResolvableOrStart(context, chooserIntent)
 }
 
 private fun tryLaunchResolvableIntent(

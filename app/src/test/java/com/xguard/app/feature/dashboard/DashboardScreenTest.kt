@@ -8,11 +8,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.ProtectionIssue
 import com.xguard.app.domain.model.ProtectionState
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertEquals
@@ -131,7 +131,7 @@ class DashboardScreenTest {
             unlockedAfterTimestamp = 1_765_100_120_000L,
             alarmStatus = AlarmStatus.TRIGGERED,
             photoStatus = PhotoStatus.NOT_ENABLED,
-            emailStatus = EmailStatus.NOT_CONFIGURED,
+            telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
         )
 
         composeTestRule.setContent {

@@ -10,15 +10,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
 import com.xguard.app.core.common.DataError
 import com.xguard.app.core.common.DispatchersProvider
+import com.xguard.app.core.datastore.PreferencesKeys
 import com.xguard.app.core.datastore.SettingsDataStoreFactory
+import com.xguard.app.core.security.PassthroughTokenCipher
+import com.xguard.app.core.security.TokenCipher
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.SettingsRepository
 import java.io.File
 import java.io.IOException
+import java.security.GeneralSecurityException
+import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -99,43 +105,103 @@ class SettingsRepositoryImplTest {
     }
 
     @Test
-    fun `setLocationEnabled and setEmailEnabled persist updates`() = runTest {
+    fun `setLocationEnabled setCameraEnabled and setTelegramEnabled persist updates`() = runTest {
         val repository = createRepository(backgroundScope, testScheduler)
 
         assertTrue(repository.setLocationEnabled(true).isSuccess)
-        assertTrue(repository.setEmailEnabled(true).isSuccess)
+        assertTrue(repository.setCameraEnabled(true).isSuccess)
+        assertTrue(repository.setTelegramEnabled(true).isSuccess)
 
         val updated = repository.getCurrentSettings().getOrThrow()
         assertTrue(updated.locationEnabled)
-        assertTrue(updated.emailEnabled)
+        assertTrue(updated.cameraEnabled)
+        assertTrue(updated.telegramEnabled)
 
         assertTrue(repository.setLocationEnabled(false).isSuccess)
-        assertTrue(repository.setEmailEnabled(false).isSuccess)
+        assertTrue(repository.setCameraEnabled(false).isSuccess)
+        assertTrue(repository.setTelegramEnabled(false).isSuccess)
 
         val disabled = repository.getCurrentSettings().getOrThrow()
         assertFalse(disabled.locationEnabled)
-        assertFalse(disabled.emailEnabled)
+        assertFalse(disabled.cameraEnabled)
+        assertFalse(disabled.telegramEnabled)
     }
 
     @Test
-    fun `setEmailRecipient trims whitespace and removes key when null or blank`() = runTest {
-        val repository = createRepository(backgroundScope, testScheduler)
+    fun `setTelegramConfig encrypts botToken in DataStore decrypts on read trims inputs and clears blanks`() = runTest {
+        val storeDir = tempFolder.newFolder()
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(storeDir, "xguard_settings.preferences_pb") },
+        )
+        val prefixCipher = object : TokenCipher {
+            override fun encrypt(plainText: String): String = "ENC[$plainText]"
+            override fun decrypt(cipherText: String): String {
+                if (!cipherText.startsWith("ENC[") || !cipherText.endsWith("]")) {
+                    throw AEADBadTagException("invalid ciphertext")
+                }
+                return cipherText.removePrefix("ENC[").removeSuffix("]")
+            }
+        }
+        val repository = SettingsRepositoryImpl(
+            dataStore = dataStore,
+            dispatchers = testDispatchers(testScheduler),
+            tokenCipher = prefixCipher,
+        )
 
-        assertTrue(repository.setEmailRecipient("  security@example.com \n ").isSuccess)
-        assertEquals("security@example.com", repository.getCurrentSettings().getOrThrow().emailRecipient)
+        assertTrue(repository.setTelegramConfig("  12345:AAH_SECRET_TOKEN \n ", "  -100998877  ").isSuccess)
 
-        assertTrue(repository.setEmailRecipient("   \t  ").isSuccess)
-        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+        // Raw DataStore must hold encrypted token, never plaintext.
+        val rawPrefs = dataStore.data.first()
+        assertEquals("ENC[12345:AAH_SECRET_TOKEN]", rawPrefs[PreferencesKeys.TELEGRAM_BOT_TOKEN_ENCRYPTED])
+        assertEquals("-100998877", rawPrefs[PreferencesKeys.TELEGRAM_CHAT_ID])
 
-        assertTrue(repository.setEmailRecipient("owner@example.com").isSuccess)
-        assertEquals("owner@example.com", repository.getCurrentSettings().getOrThrow().emailRecipient)
+        val loaded = repository.getCurrentSettings().getOrThrow()
+        assertEquals("12345:AAH_SECRET_TOKEN", loaded.telegramBotToken)
+        assertEquals("-100998877", loaded.telegramChatId)
 
-        assertTrue(repository.setEmailRecipient("").isSuccess)
-        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+        // Blank values remove stored keys cleanly.
+        assertTrue(repository.setTelegramConfig("   \t  ", "   ").isSuccess)
+        val afterBlank = repository.getCurrentSettings().getOrThrow()
+        assertNull(afterBlank.telegramBotToken)
+        assertNull(afterBlank.telegramChatId)
+        val prefsAfterBlank = dataStore.data.first()
+        assertNull(prefsAfterBlank[PreferencesKeys.TELEGRAM_BOT_TOKEN_ENCRYPTED])
+        assertNull(prefsAfterBlank[PreferencesKeys.TELEGRAM_CHAT_ID])
 
-        assertTrue(repository.setEmailRecipient("owner@example.com").isSuccess)
-        assertTrue(repository.setEmailRecipient(null).isSuccess)
-        assertNull(repository.getCurrentSettings().getOrThrow().emailRecipient)
+        // Corrupted / undecryptable ciphertext in DataStore safely yields null token instead of crashing.
+        dataStore.updateData { prefs ->
+            prefs.toMutablePreferences().apply {
+                this[PreferencesKeys.TELEGRAM_BOT_TOKEN_ENCRYPTED] = "corrupted-payload"
+            }
+        }
+        val afterCorrupt = repository.getCurrentSettings().getOrThrow()
+        assertNull(afterCorrupt.telegramBotToken)
+    }
+
+    @Test
+    fun `setTelegramConfig maps GeneralSecurityException from cipher to DataError Local`() = runTest {
+        val failingCipher = object : TokenCipher {
+            override fun encrypt(plainText: String): String = throw GeneralSecurityException("keystore locked")
+            override fun decrypt(cipherText: String): String = plainTextFallback()
+            private fun plainTextFallback(): String = ""
+        }
+        val storeDir = tempFolder.newFolder()
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(storeDir, "xguard_settings.preferences_pb") },
+        )
+        val repository = SettingsRepositoryImpl(
+            dataStore = dataStore,
+            dispatchers = testDispatchers(testScheduler),
+            tokenCipher = failingCipher,
+        )
+
+        val result = repository.setTelegramConfig("123:secret", "456")
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is DataError.Local)
+        assertTrue(result.exceptionOrNull()?.cause is GeneralSecurityException)
     }
 
     @Test
@@ -205,8 +271,9 @@ class SettingsRepositoryImplTest {
         repository.updateAlarmSound("content://alarm/custom").getOrThrow()
         repository.setRetentionDays(90).getOrThrow()
         repository.setLocationEnabled(true).getOrThrow()
-        repository.setEmailEnabled(true).getOrThrow()
-        repository.setEmailRecipient("alerts@example.com").getOrThrow()
+        repository.setCameraEnabled(true).getOrThrow()
+        repository.setTelegramEnabled(true).getOrThrow()
+        repository.setTelegramConfig("123:token", "987654").getOrThrow()
         repository.recordSessionFailedAttempt(attemptCount = 3, timestamp = 1_500L).getOrThrow()
         repository.clearFailedSession(succeededAt = 2_500L).getOrThrow()
         repository.recordSessionFailedAttempt(attemptCount = 1, timestamp = 3_500L).getOrThrow()
@@ -228,6 +295,7 @@ class SettingsRepositoryImplTest {
         val ioRepository = SettingsRepositoryImpl(
             dataStore = ioFailingDataStore,
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
 
         ioRepository.settings.test {
@@ -245,6 +313,7 @@ class SettingsRepositoryImplTest {
         val illegalRepository = SettingsRepositoryImpl(
             dataStore = illegalStateDataStore,
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
 
         illegalRepository.settings.test {
@@ -260,6 +329,7 @@ class SettingsRepositoryImplTest {
                 onUpdate = { throw IOException("disk full") },
             ),
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
         val ioWriteResult = ioWriteRepo.setProtectionEnabled(true)
         assertTrue(ioWriteResult.isFailure)
@@ -271,6 +341,7 @@ class SettingsRepositoryImplTest {
                 onUpdate = { throw SecurityException("permission denied") },
             ),
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
         val securityWriteResult = securityWriteRepo.updateAlarmSound("content://tone")
         assertTrue(securityWriteResult.isFailure)
@@ -282,6 +353,7 @@ class SettingsRepositoryImplTest {
                 dataFlow = flow { throw SecurityException("denied") },
             ),
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
         val securityReadResult = securityReadRepo.getCurrentSettings()
         assertTrue(securityReadResult.isFailure)
@@ -293,6 +365,7 @@ class SettingsRepositoryImplTest {
                 onUpdate = { throw CancellationException("cancelled") },
             ),
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
         var rethrown = false
         try {
@@ -310,6 +383,7 @@ class SettingsRepositoryImplTest {
         val repository: SettingsRepository = SettingsRepositoryImpl(
             dataStore = dataStore,
             dispatchers = testDispatchers(testScheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
 
         repository.setOnboardingCompleted(true).getOrThrow()
@@ -332,6 +406,7 @@ class SettingsRepositoryImplTest {
         return SettingsRepositoryImpl(
             dataStore = dataStore,
             dispatchers = testDispatchers(scheduler),
+            tokenCipher = PassthroughTokenCipher,
         )
     }
 

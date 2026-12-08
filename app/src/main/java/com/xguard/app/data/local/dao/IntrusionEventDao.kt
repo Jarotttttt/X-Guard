@@ -58,8 +58,8 @@ interface IntrusionEventDao {
         locationSource: String?,
     )
 
-    @Query("UPDATE intrusion_events SET emailStatus = :emailStatus WHERE id = :id")
-    suspend fun updateEmailStatus(id: String, emailStatus: String)
+    @Query("UPDATE intrusion_events SET emailStatus = :telegramStatus WHERE id = :id")
+    suspend fun updateTelegramStatus(id: String, telegramStatus: String)
 
     @Query(
         """

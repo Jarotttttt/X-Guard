@@ -12,8 +12,10 @@ data class SecuritySettings(
     val sessionStartedAt: Long? = null,
     val lastAuthSuccessAt: Long? = null,
     val locationEnabled: Boolean = false,
-    val emailEnabled: Boolean = false,
-    val emailRecipient: String? = null,
+    val cameraEnabled: Boolean = false,
+    val telegramEnabled: Boolean = false,
+    val telegramBotToken: String? = null,
+    val telegramChatId: String? = null,
 ) {
     companion object {
         val ALLOWED_RETENTION_DAYS = setOf(7, 30, 90)

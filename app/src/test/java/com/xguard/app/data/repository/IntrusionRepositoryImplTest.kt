@@ -13,9 +13,9 @@ import com.xguard.app.data.local.entity.EvidenceFileEntity
 import com.xguard.app.data.local.entity.IntrusionEventEntity
 import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -95,7 +95,7 @@ class IntrusionRepositoryImplTest {
                 locationSource: String?,
             ) = Unit
 
-            override suspend fun updateEmailStatus(id: String, emailStatus: String) = Unit
+            override suspend fun updateTelegramStatus(id: String, telegramStatus: String) = Unit
 
             override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long) = Unit
 
@@ -379,7 +379,7 @@ class IntrusionRepositoryImplTest {
             locationTimestamp = 5_100L,
             locationSource = "Fused Last Known",
         ).getOrThrow()
-        repository.updateEmailStatus("e1", EmailStatus.SENT).getOrThrow()
+        repository.updateTelegramStatus("e1", TelegramAlertStatus.SENT).getOrThrow()
         repository.markSessionEventsUnlocked(sinceTimestamp = 4_000L, unlockedAt = 6_000L).getOrThrow()
         database.evidenceFileDao().insertEvidenceFile(
             EvidenceFileEntity("f1", "e1", "photos/e1.jpg", "image/jpeg", 42L, 5_000L),
@@ -394,7 +394,7 @@ class IntrusionRepositoryImplTest {
             assertEquals(8.5f, latest?.locationAccuracy ?: 0f, 0.001f)
             assertEquals(5_100L, latest?.locationTimestamp)
             assertEquals("Fused Last Known", latest?.locationSource)
-            assertEquals(EmailStatus.SENT, latest?.emailStatus)
+            assertEquals(TelegramAlertStatus.SENT, latest?.telegramStatus)
             assertEquals(6_000L, latest?.unlockedAfterTimestamp)
             cancelAndIgnoreRemainingEvents()
         }
@@ -412,7 +412,7 @@ class IntrusionRepositoryImplTest {
     }
 
     @Test
-    fun `updateLocation and updateEmailStatus map SQLiteException and SecurityException to DataError Local`() =
+    fun `updateLocation and updateTelegramStatus map SQLiteException and SecurityException to DataError Local`() =
         runTest {
             val realDao = database.intrusionEventDao()
             val throwingDao = object : IntrusionEventDao by realDao {
@@ -427,8 +427,8 @@ class IntrusionRepositoryImplTest {
                     throw SQLiteException("location update failed")
                 }
 
-                override suspend fun updateEmailStatus(id: String, emailStatus: String) {
-                    throw SecurityException("email status denied")
+                override suspend fun updateTelegramStatus(id: String, telegramStatus: String) {
+                    throw SecurityException("telegram status denied")
                 }
             }
             val repository = IntrusionRepositoryImpl(
@@ -450,10 +450,10 @@ class IntrusionRepositoryImplTest {
             assertTrue(locationResult.exceptionOrNull() is DataError.Local)
             assertTrue(locationResult.exceptionOrNull()?.cause is SQLiteException)
 
-            val emailResult = repository.updateEmailStatus("e1", EmailStatus.FAILED)
-            assertTrue(emailResult.isFailure)
-            assertTrue(emailResult.exceptionOrNull() is DataError.Local)
-            assertTrue(emailResult.exceptionOrNull()?.cause is SecurityException)
+            val telegramResult = repository.updateTelegramStatus("e1", TelegramAlertStatus.FAILED)
+            assertTrue(telegramResult.isFailure)
+            assertTrue(telegramResult.exceptionOrNull() is DataError.Local)
+            assertTrue(telegramResult.exceptionOrNull()?.cause is SecurityException)
         }
 
     private fun testDispatchers(scheduler: TestCoroutineScheduler): DispatchersProvider {
@@ -482,6 +482,6 @@ class IntrusionRepositoryImplTest {
         photoPath = null,
         photoStatus = PhotoStatus.NOT_ENABLED,
         alarmStatus = alarmStatus,
-        emailStatus = EmailStatus.NOT_CONFIGURED,
+        telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
     )
 }

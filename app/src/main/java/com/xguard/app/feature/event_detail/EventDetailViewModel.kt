@@ -2,14 +2,11 @@ package com.xguard.app.feature.event_detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteEventUseCase
-import com.xguard.app.domain.usecase.UpdateEventEmailStatusUseCase
-import com.xguard.app.service.email.EmailReportDraft
-import com.xguard.app.service.email.EmailReportFormatter
+import com.xguard.app.domain.usecase.SendTelegramAlertUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -29,8 +26,7 @@ sealed interface EventDetailEffect {
     data object NavigateBack : EventDetailEffect
     data object ShowDeleteError : EventDetailEffect
     data class OpenLocationInMaps(val latitude: Double, val longitude: Double) : EventDetailEffect
-    data class OpenEmailComposer(val draft: EmailReportDraft) : EventDetailEffect
-    data object ShowEmailComposerError : EventDetailEffect
+    data object ShowTelegramError : EventDetailEffect
 }
 
 class EventDetailViewModel(
@@ -38,11 +34,11 @@ class EventDetailViewModel(
     private val intrusionRepository: IntrusionRepository,
     private val settingsRepository: SettingsRepository,
     private val deleteEventUseCase: DeleteEventUseCase,
-    private val emailReportFormatter: EmailReportFormatter,
-    private val updateEventEmailStatusUseCase: UpdateEventEmailStatusUseCase,
+    private val sendTelegramAlertUseCase: SendTelegramAlertUseCase,
 ) : ViewModel() {
 
     private val deletingState = MutableStateFlow(false)
+    private val sendingTelegramState = MutableStateFlow(false)
 
     private val _effects = Channel<EventDetailEffect>(Channel.BUFFERED)
     val effects: Flow<EventDetailEffect> = _effects.receiveAsFlow()
@@ -69,11 +65,17 @@ class EventDetailViewModel(
         eventAndFilesFlow,
         settingsFlow,
         deletingState,
-    ) { (event, files), settings, isDeleting ->
+        sendingTelegramState,
+    ) { (event, files), settings, isDeleting, isSendingTelegram ->
+        val isTelegramConfigured = settings.telegramEnabled &&
+            !settings.telegramBotToken.isNullOrBlank() &&
+            !settings.telegramChatId.isNullOrBlank()
         EventDetailUiState(
             event = event,
             evidenceFiles = files,
-            emailRecipient = settings.emailRecipient,
+            telegramConfigured = isTelegramConfigured,
+            telegramChatId = settings.telegramChatId,
+            isSendingTelegram = isSendingTelegram,
             isLoading = false,
             isDeleting = isDeleting,
             notFound = event == null,
@@ -85,7 +87,9 @@ class EventDetailViewModel(
                 EventDetailUiState(
                     event = null,
                     evidenceFiles = emptyList(),
-                    emailRecipient = null,
+                    telegramConfigured = false,
+                    telegramChatId = null,
+                    isSendingTelegram = sendingTelegramState.value,
                     isLoading = false,
                     isDeleting = deletingState.value,
                     notFound = true,
@@ -110,30 +114,18 @@ class EventDetailViewModel(
         }
     }
 
-    fun onSendEmailReport() {
+    fun onSendTelegramAlert() {
+        if (sendingTelegramState.value) return
         viewModelScope.launch {
-            val event = uiState.value.event
-                ?: intrusionRepository.observeEventById(eventId).firstOrNull()
-                ?: return@launch
-            val recipient = settingsRepository.getCurrentSettings()
-                .getOrNull()
-                ?.emailRecipient
-                ?: uiState.value.emailRecipient
-            val draft = emailReportFormatter.format(event, recipient)
-            _effects.send(EventDetailEffect.OpenEmailComposer(draft))
-        }
-    }
-
-    fun onEmailComposerLaunched() {
-        viewModelScope.launch {
-            updateEventEmailStatusUseCase(eventId, EmailStatus.SENT)
-        }
-    }
-
-    fun onEmailComposerFailed() {
-        viewModelScope.launch {
-            updateEventEmailStatusUseCase(eventId, EmailStatus.FAILED)
-            _effects.send(EventDetailEffect.ShowEmailComposerError)
+            sendingTelegramState.value = true
+            try {
+                val result = sendTelegramAlertUseCase(eventId)
+                if (result.isFailure) {
+                    _effects.send(EventDetailEffect.ShowTelegramError)
+                }
+            } finally {
+                sendingTelegramState.value = false
+            }
         }
     }
 

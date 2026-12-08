@@ -3,17 +3,20 @@ package com.xguard.app.feature.event_detail
 import app.cash.turbine.test
 import com.xguard.app.core.common.DataError
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteEventUseCase
-import com.xguard.app.domain.usecase.UpdateEventEmailStatusUseCase
-import com.xguard.app.service.email.EmailReportFormatter
+import com.xguard.app.domain.usecase.SendTelegramAlertUseCase
 import com.xguard.app.service.location.LocationSnapshot
+import com.xguard.app.service.telegram.TelegramAlertFormatter
+import com.xguard.app.service.telegram.TelegramBotApiClient
 import com.xguard.app.testing.MainDispatcherRule
+import java.io.File
+import java.io.IOException
 import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -135,19 +138,23 @@ class EventDetailViewModelTest {
         }
 
     @Test
-    fun `observes emailRecipient from SettingsRepository into uiState`() =
+    fun `observes telegramConfigured and telegramChatId from SettingsRepository into uiState`() =
         runTest(mainRule.dispatcher) {
             val event = IntrusionEvent(
-                id = "evt-email-state",
+                id = "evt-tg-state",
                 timestamp = 1_765_100_000_000L,
                 failedAttempts = 3,
                 alarmStatus = AlarmStatus.TRIGGERED,
             )
             val settingsRepo = FakeSettingsRepository(
-                SecuritySettings(emailEnabled = true, emailRecipient = "security@example.com"),
+                SecuritySettings(
+                    telegramEnabled = true,
+                    telegramBotToken = "123:ABC",
+                    telegramChatId = "-100777",
+                ),
             )
             val viewModel = createViewModel(
-                eventId = "evt-email-state",
+                eventId = "evt-tg-state",
                 repository = FakeIntrusionRepository(events = listOf(event)),
                 settingsRepository = settingsRepo,
             )
@@ -155,7 +162,8 @@ class EventDetailViewModelTest {
             viewModel.uiState.test {
                 advanceUntilIdle()
                 val state = expectMostRecentItem()
-                assertEquals("security@example.com", state.emailRecipient)
+                assertTrue(state.telegramConfigured)
+                assertEquals("-100777", state.telegramChatId)
                 assertEquals(event, state.event)
                 cancelAndIgnoreRemainingEvents()
             }
@@ -186,7 +194,8 @@ class EventDetailViewModelTest {
                 val state = expectMostRecentItem()
                 assertFalse(state.notFound)
                 assertEquals(event, state.event)
-                assertNull(state.emailRecipient)
+                assertFalse(state.telegramConfigured)
+                assertNull(state.telegramChatId)
                 cancelAndIgnoreRemainingEvents()
             }
         }
@@ -238,65 +247,46 @@ class EventDetailViewModelTest {
         }
 
     @Test
-    fun `onSendEmailReport formats draft with configured recipient and emits OpenEmailComposer`() =
+    fun `onSendTelegramAlert updates status to SENT on success and FAILED with error effect on failure`() =
         runTest(mainRule.dispatcher) {
             val event = IntrusionEvent(
-                id = "evt-draft",
+                id = "evt-tg-send",
                 timestamp = 1_765_100_000_000L,
-                failedAttempts = 5,
-                latitude = -6.2,
-                longitude = 106.8,
+                failedAttempts = 4,
                 alarmStatus = AlarmStatus.TRIGGERED,
-                emailStatus = EmailStatus.PENDING,
-            )
-            val settingsRepo = FakeSettingsRepository(
-                SecuritySettings(emailEnabled = true, emailRecipient = "owner@example.com"),
-            )
-            val viewModel = createViewModel(
-                eventId = "evt-draft",
-                repository = FakeIntrusionRepository(events = listOf(event)),
-                settingsRepository = settingsRepo,
-            )
-
-            viewModel.effects.test {
-                viewModel.onSendEmailReport()
-                advanceUntilIdle()
-
-                val effect = awaitItem() as EventDetailEffect.OpenEmailComposer
-                assertEquals("owner@example.com", effect.draft.recipient)
-                assertEquals(EmailReportFormatter.REPORT_SUBJECT, effect.draft.subject)
-                assertTrue(effect.draft.body.contains("Jumlah percobaan gagal: 5"))
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun `onEmailComposerLaunched updates EmailStatus to SENT and onEmailComposerFailed sets FAILED with error effect`() =
-        runTest(mainRule.dispatcher) {
-            val event = IntrusionEvent(
-                id = "evt-email-status",
-                timestamp = 1_765_100_000_000L,
-                failedAttempts = 3,
-                alarmStatus = AlarmStatus.TRIGGERED,
-                emailStatus = EmailStatus.PENDING,
+                telegramStatus = TelegramAlertStatus.PENDING,
             )
             val repo = FakeIntrusionRepository(events = listOf(event))
-            val viewModel = createViewModel(eventId = "evt-email-status", repository = repo)
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(
+                    telegramEnabled = true,
+                    telegramBotToken = "123:ABC",
+                    telegramChatId = "999",
+                ),
+            )
+            val apiClient = FakeTelegramBotApiClient()
+            val viewModel = createViewModel(
+                eventId = "evt-tg-send",
+                repository = repo,
+                settingsRepository = settingsRepo,
+                apiClient = apiClient,
+            )
 
             viewModel.uiState.test {
                 advanceUntilIdle()
 
-                viewModel.onEmailComposerLaunched()
+                viewModel.onSendTelegramAlert()
                 advanceUntilIdle()
-                assertEquals(EmailStatus.SENT, expectMostRecentItem().event?.emailStatus)
+                assertEquals(TelegramAlertStatus.SENT, expectMostRecentItem().event?.telegramStatus)
 
+                apiClient.sendMessageResult = Result.failure(IOException("offline"))
                 viewModel.effects.test {
-                    viewModel.onEmailComposerFailed()
+                    viewModel.onSendTelegramAlert()
                     advanceUntilIdle()
-                    assertEquals(EventDetailEffect.ShowEmailComposerError, awaitItem())
+                    assertEquals(EventDetailEffect.ShowTelegramError, awaitItem())
                     cancelAndIgnoreRemainingEvents()
                 }
-                assertEquals(EmailStatus.FAILED, expectMostRecentItem().event?.emailStatus)
+                assertEquals(TelegramAlertStatus.FAILED, expectMostRecentItem().event?.telegramStatus)
                 assertTrue(repo.deletedEventIds.isEmpty())
 
                 cancelAndIgnoreRemainingEvents()
@@ -307,17 +297,38 @@ class EventDetailViewModelTest {
         eventId: String,
         repository: FakeIntrusionRepository,
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
+        apiClient: TelegramBotApiClient = FakeTelegramBotApiClient(),
     ): EventDetailViewModel = EventDetailViewModel(
         eventId = eventId,
         intrusionRepository = repository,
         settingsRepository = settingsRepository,
         deleteEventUseCase = DeleteEventUseCase(intrusionRepository = repository),
-        emailReportFormatter = EmailReportFormatter(
-            zoneId = ZoneId.of("Asia/Jakarta"),
-            deviceNameProvider = { "Test Device" },
+        sendTelegramAlertUseCase = SendTelegramAlertUseCase(
+            intrusionRepository = repository,
+            settingsRepository = settingsRepository,
+            apiClient = apiClient,
+            formatter = TelegramAlertFormatter(
+                zoneId = ZoneId.of("Asia/Jakarta"),
+                deviceNameProvider = { "Test Device" },
+            ),
         ),
-        updateEventEmailStatusUseCase = UpdateEventEmailStatusUseCase(intrusionRepository = repository),
     )
+
+    private class FakeTelegramBotApiClient(
+        var sendMessageResult: Result<Unit> = Result.success(Unit),
+    ) : TelegramBotApiClient {
+        override suspend fun sendMessage(botToken: String, chatId: String, text: String): Result<Unit> =
+            sendMessageResult
+
+        override suspend fun sendPhoto(
+            botToken: String,
+            chatId: String,
+            photoFile: File,
+            caption: String,
+        ): Result<Unit> = sendMessageResult
+
+        override suspend fun detectLatestChatId(botToken: String): Result<String> = Result.success("999")
+    }
 
     private class FakeSettingsRepository(
         initialSettings: SecuritySettings = SecuritySettings(),
@@ -333,8 +344,10 @@ class EventDetailViewModelTest {
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
         override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> =
+            Result.success(Unit)
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun clearFailedSession(succeededAt: Long): Result<Unit> = Result.success(Unit)
@@ -365,14 +378,16 @@ class EventDetailViewModelTest {
             locationTimestamp: Long?,
             locationSource: String?,
         ): Result<Unit> = Result.success(Unit)
-        override suspend fun updateEmailStatus(
+
+        override suspend fun updateTelegramStatus(
             id: String,
-            emailStatus: EmailStatus,
+            status: TelegramAlertStatus,
         ): Result<Unit> {
             val existing = eventsFlow.value[id] ?: return Result.failure(DataError.Local(message = "Not found"))
-            eventsFlow.value = eventsFlow.value + (id to existing.copy(emailStatus = emailStatus))
+            eventsFlow.value = eventsFlow.value + (id to existing.copy(telegramStatus = status))
             return Result.success(Unit)
         }
+
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
 

@@ -17,6 +17,8 @@ object PreferencesKeys {
     val SESSION_STARTED_AT = longPreferencesKey("session_started_at")
     val LAST_AUTH_SUCCESS_AT = longPreferencesKey("last_auth_success_at")
     val LOCATION_ENABLED = booleanPreferencesKey("location_enabled")
-    val EMAIL_ENABLED = booleanPreferencesKey("email_enabled")
-    val EMAIL_RECIPIENT = stringPreferencesKey("email_recipient")
+    val CAMERA_ENABLED = booleanPreferencesKey("camera_enabled")
+    val TELEGRAM_ENABLED = booleanPreferencesKey("telegram_enabled")
+    val TELEGRAM_BOT_TOKEN_ENCRYPTED = stringPreferencesKey("telegram_bot_token_encrypted")
+    val TELEGRAM_CHAT_ID = stringPreferencesKey("telegram_chat_id")
 }

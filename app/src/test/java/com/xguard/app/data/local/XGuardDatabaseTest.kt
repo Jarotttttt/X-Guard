@@ -10,8 +10,8 @@ import com.xguard.app.data.local.database.XGuardDatabase
 import com.xguard.app.data.local.entity.EvidenceFileEntity
 import com.xguard.app.data.local.entity.IntrusionEventEntity
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -176,7 +176,7 @@ class XGuardDatabaseTest {
         }
 
     @Test
-    fun `updateLocation and updateEmailStatus persist changes only to target event`() = runTest {
+    fun `updateLocation and updateTelegramStatus persist changes only to target event`() = runTest {
         intrusionEventDao.insertEvent(createEventEntity(id = "e1", timestamp = 1_000L))
         intrusionEventDao.insertEvent(createEventEntity(id = "e2", timestamp = 2_000L))
 
@@ -188,7 +188,7 @@ class XGuardDatabaseTest {
             locationTimestamp = 1_100L,
             locationSource = "Fused Last Known",
         )
-        intrusionEventDao.updateEmailStatus(id = "e1", emailStatus = EmailStatus.PENDING.name)
+        intrusionEventDao.updateTelegramStatus(id = "e1", telegramStatus = TelegramAlertStatus.PENDING.name)
 
         val updated = intrusionEventDao.getEventById("e1")
         assertEquals(-6.2088, updated?.latitude ?: 0.0, 0.0001)
@@ -196,7 +196,7 @@ class XGuardDatabaseTest {
         assertEquals(12.5f, updated?.locationAccuracy ?: 0f, 0.001f)
         assertEquals(1_100L, updated?.locationTimestamp)
         assertEquals("Fused Last Known", updated?.locationSource)
-        assertEquals(EmailStatus.PENDING.name, updated?.emailStatus)
+        assertEquals(TelegramAlertStatus.PENDING.name, updated?.emailStatus)
 
         val untouched = intrusionEventDao.getEventById("e2")
         assertNull(untouched?.latitude)
@@ -204,7 +204,7 @@ class XGuardDatabaseTest {
         assertNull(untouched?.locationAccuracy)
         assertNull(untouched?.locationTimestamp)
         assertNull(untouched?.locationSource)
-        assertEquals(EmailStatus.NOT_CONFIGURED.name, untouched?.emailStatus)
+        assertEquals(TelegramAlertStatus.NOT_CONFIGURED.name, untouched?.emailStatus)
 
         intrusionEventDao.updateLocation(
             id = "e2",
@@ -214,11 +214,11 @@ class XGuardDatabaseTest {
             locationTimestamp = null,
             locationSource = "Unavailable",
         )
-        intrusionEventDao.updateEmailStatus(id = "e1", emailStatus = EmailStatus.SENT.name)
+        intrusionEventDao.updateTelegramStatus(id = "e1", telegramStatus = TelegramAlertStatus.SENT.name)
 
         assertEquals("Unavailable", intrusionEventDao.getEventById("e2")?.locationSource)
         assertNull(intrusionEventDao.getEventById("e2")?.latitude)
-        assertEquals(EmailStatus.SENT.name, intrusionEventDao.getEventById("e1")?.emailStatus)
+        assertEquals(TelegramAlertStatus.SENT.name, intrusionEventDao.getEventById("e1")?.emailStatus)
     }
 
     private fun createEventEntity(
@@ -240,7 +240,7 @@ class XGuardDatabaseTest {
         photoPath = null,
         photoStatus = PhotoStatus.NOT_ENABLED.name,
         alarmStatus = alarmStatus,
-        emailStatus = EmailStatus.NOT_CONFIGURED.name,
+        emailStatus = TelegramAlertStatus.NOT_CONFIGURED.name,
     )
 
     private fun createEvidenceEntity(

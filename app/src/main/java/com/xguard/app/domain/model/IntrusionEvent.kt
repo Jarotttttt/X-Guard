@@ -13,5 +13,5 @@ data class IntrusionEvent(
     val photoPath: String? = null,
     val photoStatus: PhotoStatus = PhotoStatus.NOT_ENABLED,
     val alarmStatus: AlarmStatus,
-    val emailStatus: EmailStatus = EmailStatus.NOT_CONFIGURED,
+    val telegramStatus: TelegramAlertStatus = TelegramAlertStatus.NOT_CONFIGURED,
 )

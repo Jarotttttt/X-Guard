@@ -9,9 +9,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertFalse
@@ -29,7 +29,7 @@ class EventDetailScreenTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `displays factual timestamp failed attempt count alarm status Break-in time and location email sections`() {
+    fun `displays factual timestamp failed attempt count alarm status Break-in time and location telegram sections`() {
         val event = IntrusionEvent(
             id = "evt-detail-1",
             timestamp = 1_765_100_000_000L,
@@ -37,7 +37,7 @@ class EventDetailScreenTest {
             unlockedAfterTimestamp = 1_765_100_180_000L,
             alarmStatus = AlarmStatus.TRIGGERED,
             photoStatus = PhotoStatus.NOT_ENABLED,
-            emailStatus = EmailStatus.NOT_CONFIGURED,
+            telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
         )
 
         composeTestRule.setContent {
@@ -47,7 +47,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -64,7 +64,7 @@ class EventDetailScreenTest {
         composeTestRule.onNodeWithText("Fitur lokasi tidak aktif saat kejadian")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Laporan Email").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Peringatan Telegram").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Belum dikonfigurasi")
             .performScrollTo()
             .assertIsDisplayed()
@@ -87,7 +87,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -114,7 +114,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = { deleteConfirmed = true },
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -146,7 +146,7 @@ class EventDetailScreenTest {
                     onBack = { backClicked = true },
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -178,7 +178,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = { openMapsClicked = true },
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -213,7 +213,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -241,7 +241,7 @@ class EventDetailScreenTest {
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = {},
+                    onSendTelegramAlert = {},
                 )
             }
         }
@@ -251,14 +251,14 @@ class EventDetailScreenTest {
     }
 
     @Test
-    fun `displays EmailStatus, configured recipient, and invokes onSendEmailReport`() {
+    fun `displays TelegramAlertStatus, configured chatId, and invokes onSendTelegramAlert`() {
         var sendClicked = false
         val event = IntrusionEvent(
-            id = "evt-email-ui",
+            id = "evt-tg-ui",
             timestamp = 1_765_100_000_000L,
             failedAttempts = 3,
             alarmStatus = AlarmStatus.TRIGGERED,
-            emailStatus = EmailStatus.PENDING,
+            telegramStatus = TelegramAlertStatus.PENDING,
         )
 
         composeTestRule.setContent {
@@ -266,19 +266,20 @@ class EventDetailScreenTest {
                 EventDetailScreen(
                     state = EventDetailUiState(
                         event = event,
-                        emailRecipient = "owner@example.com",
+                        telegramConfigured = true,
+                        telegramChatId = "-100999",
                     ),
                     onBack = {},
                     onDeleteConfirmed = {},
                     onOpenLocationInMaps = {},
-                    onSendEmailReport = { sendClicked = true },
+                    onSendTelegramAlert = { sendClicked = true },
                 )
             }
         }
 
         composeTestRule.onNodeWithText("Menunggu pengiriman").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("owner@example.com").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Kirim Laporan via Email").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("-100999").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Kirim Ulang ke Telegram").performScrollTo().performClick()
 
         assertTrue(sendClicked)
     }

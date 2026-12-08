@@ -228,9 +228,9 @@ class HistoryViewModelTest {
             locationTimestamp: Long?,
             locationSource: String?,
         ): Result<Unit> = Result.success(Unit)
-        override suspend fun updateEmailStatus(
+        override suspend fun updateTelegramStatus(
             id: String,
-            emailStatus: com.xguard.app.domain.model.EmailStatus,
+            status: com.xguard.app.domain.model.TelegramAlertStatus,
         ): Result<Unit> = Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)

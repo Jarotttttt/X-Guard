@@ -11,7 +11,6 @@ import com.xguard.app.domain.usecase.DeleteAllDataUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
-import com.xguard.app.service.email.EmailAddressValidator
 import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import kotlinx.coroutines.CancellationException
@@ -71,8 +70,10 @@ class SettingsViewModel(
             alarmEnabled = settings.alarmEnabled,
             alarmSoundUri = settings.alarmSoundUri,
             alarmChannelVersion = settings.alarmChannelVersion,
-            emailEnabled = settings.emailEnabled,
-            emailRecipient = settings.emailRecipient,
+            cameraEnabled = settings.cameraEnabled,
+            telegramEnabled = settings.telegramEnabled,
+            telegramBotToken = settings.telegramBotToken,
+            telegramChatId = settings.telegramChatId,
             readiness = readiness,
             isDeletingAll = flags.isDeletingAll,
             isTestingAlarm = flags.isTestingAlarm,
@@ -180,9 +181,9 @@ class SettingsViewModel(
         }
     }
 
-    fun onEmailToggled(enabled: Boolean) {
+    fun onCameraToggled(enabled: Boolean) {
         viewModelScope.launch {
-            val result = settingsRepository.setEmailEnabled(enabled)
+            val result = settingsRepository.setCameraEnabled(enabled)
             feedbackState.value = if (result.isSuccess) {
                 SettingsFeedback.NONE
             } else {
@@ -191,13 +192,20 @@ class SettingsViewModel(
         }
     }
 
-    fun onEmailRecipientSaved(rawRecipient: String?) {
-        val trimmed = rawRecipient?.trim()?.takeIf { it.isNotEmpty() }
-        if (trimmed != null && !EmailAddressValidator.isValid(trimmed)) {
-            return
-        }
+    fun onTelegramToggled(enabled: Boolean) {
         viewModelScope.launch {
-            val result = settingsRepository.setEmailRecipient(trimmed)
+            val result = settingsRepository.setTelegramEnabled(enabled)
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
+            }
+        }
+    }
+
+    fun onTelegramConfigSaved(botToken: String?, chatId: String?) {
+        viewModelScope.launch {
+            val result = settingsRepository.setTelegramConfig(botToken = botToken, chatId = chatId)
             feedbackState.value = if (result.isSuccess) {
                 SettingsFeedback.NONE
             } else {

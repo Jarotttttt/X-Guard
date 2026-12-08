@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.xguard.app.R
 import com.xguard.app.domain.model.SecuritySettings
-import com.xguard.app.service.email.EmailAddressValidator
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 
@@ -79,8 +78,8 @@ fun SettingsScreen(
     onTestAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onEmailToggled: (Boolean) -> Unit,
-    onEmailRecipientSaved: (String?) -> Unit,
+    onTelegramToggled: (Boolean) -> Unit,
+    onTelegramConfigSaved: (String?, String?) -> Unit,
     onDeleteAllConfirmed: () -> Unit,
     onRefreshReadiness: () -> Unit,
     modifier: Modifier = Modifier,
@@ -92,9 +91,9 @@ fun SettingsScreen(
 
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
-    var showEmailRecipientDialog by remember { mutableStateOf(false) }
-    var draftEmailRecipient by remember { mutableStateOf("") }
-    var showEmailValidationError by remember { mutableStateOf(false) }
+    var showTelegramConfigDialog by remember { mutableStateOf(false) }
+    var draftBotToken by remember { mutableStateOf("") }
+    var draftChatId by remember { mutableStateOf("") }
 
     LifecycleResumeEffect(Unit) {
         onRefreshReadiness()
@@ -167,46 +166,41 @@ fun SettingsScreen(
         )
     }
 
-    if (showEmailRecipientDialog) {
+    if (showTelegramConfigDialog) {
         AlertDialog(
-            onDismissRequest = { showEmailRecipientDialog = false },
+            onDismissRequest = { showTelegramConfigDialog = false },
             title = {
-                Text(text = stringResource(R.string.settings_email_recipient_dialog_title))
+                Text(text = stringResource(R.string.settings_telegram_config_dialog_title))
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = stringResource(R.string.settings_email_recipient_dialog_body),
+                        text = stringResource(R.string.settings_telegram_config_dialog_body),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = draftEmailRecipient,
-                        onValueChange = {
-                            draftEmailRecipient = it
-                            if (showEmailValidationError) {
-                                showEmailValidationError = false
-                            }
-                        },
+                        value = draftBotToken,
+                        onValueChange = { draftBotToken = it },
                         label = {
-                            Text(text = stringResource(R.string.settings_email_recipient_field_label))
-                        },
-                        placeholder = {
-                            Text(text = stringResource(R.string.settings_email_recipient_placeholder))
+                            Text(text = stringResource(R.string.settings_telegram_bot_token_label))
                         },
                         singleLine = true,
-                        isError = showEmailValidationError,
-                        supportingText = if (showEmailValidationError) {
-                            {
-                                Text(
-                                    text = stringResource(R.string.settings_email_recipient_invalid_error),
-                                )
-                            }
-                        } else {
-                            null
-                        },
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = draftChatId,
+                        onValueChange = { draftChatId = it },
+                        label = {
+                            Text(text = stringResource(R.string.settings_telegram_chat_id_label))
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
                             imeAction = ImeAction.Done,
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -216,26 +210,23 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val trimmed = draftEmailRecipient.trim()
-                        if (trimmed.isEmpty() || EmailAddressValidator.isValid(trimmed)) {
-                            showEmailRecipientDialog = false
-                            showEmailValidationError = false
-                            onEmailRecipientSaved(trimmed.ifEmpty { null })
-                        } else {
-                            showEmailValidationError = true
-                        }
+                        showTelegramConfigDialog = false
+                        onTelegramConfigSaved(
+                            draftBotToken.trim().ifEmpty { null },
+                            draftChatId.trim().ifEmpty { null },
+                        )
                     },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text(text = stringResource(R.string.settings_email_recipient_save))
+                    Text(text = stringResource(R.string.settings_telegram_config_save))
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showEmailRecipientDialog = false },
+                    onClick = { showTelegramConfigDialog = false },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
-                    Text(text = stringResource(R.string.settings_email_recipient_cancel))
+                    Text(text = stringResource(R.string.settings_telegram_config_cancel))
                 }
             },
         )
@@ -289,11 +280,11 @@ fun SettingsScreen(
                 onTestAlarm = onTestAlarm,
                 onOpenChannelSettings = onOpenChannelSettings,
                 onRequestNotificationPermission = onRequestNotificationPermission,
-                onEmailToggled = onEmailToggled,
-                onOpenEmailRecipientDialog = {
-                    draftEmailRecipient = state.emailRecipient.orEmpty()
-                    showEmailValidationError = false
-                    showEmailRecipientDialog = true
+                onTelegramToggled = onTelegramToggled,
+                onOpenTelegramConfigDialog = {
+                    draftBotToken = state.telegramBotToken.orEmpty()
+                    draftChatId = state.telegramChatId.orEmpty()
+                    showTelegramConfigDialog = true
                 },
             )
 
@@ -627,8 +618,8 @@ private fun AlertsSettingsSection(
     onTestAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onEmailToggled: (Boolean) -> Unit,
-    onOpenEmailRecipientDialog: () -> Unit,
+    onTelegramToggled: (Boolean) -> Unit,
+    onOpenTelegramConfigDialog: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
 
@@ -700,21 +691,27 @@ private fun AlertsSettingsSection(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_email_toggle_title),
-                description = stringResource(R.string.settings_email_toggle_body),
-                checked = state.emailEnabled,
-                onCheckedChange = onEmailToggled,
+                title = stringResource(R.string.settings_telegram_toggle_title),
+                description = stringResource(R.string.settings_telegram_toggle_body),
+                checked = state.telegramEnabled,
+                onCheckedChange = onTelegramToggled,
             )
 
+            val telegramSubtitle = state.telegramChatId
+                ?.takeIf { it.isNotBlank() && !state.telegramBotToken.isNullOrBlank() }
+                ?.let { chatId ->
+                    stringResource(R.string.settings_telegram_config_configured, chatId)
+                }
+                ?: stringResource(R.string.settings_telegram_config_not_set)
+
             SettingsNavigationRow(
-                title = stringResource(R.string.settings_email_recipient_title),
-                subtitle = state.emailRecipient?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.settings_email_recipient_not_set),
-                onClick = onOpenEmailRecipientDialog,
+                title = stringResource(R.string.settings_telegram_config_title),
+                subtitle = telegramSubtitle,
+                onClick = onOpenTelegramConfigDialog,
             )
 
             Text(
-                text = stringResource(R.string.settings_email_privacy_disclosure),
+                text = stringResource(R.string.settings_telegram_privacy_disclosure),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
