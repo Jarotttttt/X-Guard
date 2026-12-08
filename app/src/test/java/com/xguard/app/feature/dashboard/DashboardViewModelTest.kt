@@ -5,13 +5,13 @@ import app.cash.turbine.test
 import com.xguard.app.core.common.DataError
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.ProtectionIssue
 import com.xguard.app.domain.model.ProtectionState
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.ResolveProtectionStateUseCase
@@ -45,7 +45,7 @@ class DashboardViewModelTest {
                 unlockedAfterTimestamp = 1_765_100_060_000L,
                 alarmStatus = AlarmStatus.TRIGGERED,
                 photoStatus = PhotoStatus.NOT_ENABLED,
-                emailStatus = EmailStatus.NOT_CONFIGURED,
+                telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
             )
             val settingsRepo = FakeSettingsRepository(
                 SecuritySettings(
@@ -237,6 +237,11 @@ class DashboardViewModelTest {
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> =
+            Result.success(Unit)
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun clearFailedSession(succeededAt: Long): Result<Unit> = Result.success(Unit)
@@ -259,6 +264,25 @@ class DashboardViewModelTest {
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(null)
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> = Result.success(Unit)
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updateTelegramStatus(
+            id: String,
+            status: TelegramAlertStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

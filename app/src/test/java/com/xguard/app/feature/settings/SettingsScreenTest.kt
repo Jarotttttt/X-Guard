@@ -6,12 +6,16 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.IntentCompat
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.feature.permissions.DeviceReadiness
@@ -52,11 +56,19 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = { refreshCount++ },
                 )
@@ -65,15 +77,19 @@ class SettingsScreenTest {
 
         assertTrue(refreshCount >= 1)
         composeTestRule.onNodeWithText("Perlindungan").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Buka kunci perangkat minimal satu kali setelah restart", substring = true)
+        composeTestRule.onNodeWithText("Setelah restart, buka kunci HP 1x agar X-Guard aktif kembali.", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("minimal 4 digit atau 4 titik pola", substring = true)
+        composeTestRule.onNodeWithText("min. 4 digit/titik", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Bukti & Retensi").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Foto Penyusup (Kamera)").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Pelacakan Lokasi").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izin kamera belum diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            "Foto latar belakang menampilkan indikator kamera sistem.",
+        ).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Peringatan & Alarm").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Privasi & Data").performScrollTo().assertIsDisplayed()
     }
@@ -95,11 +111,19 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = { updatedRetention = it },
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -135,21 +159,29 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = { deactivateCalled = true },
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Nonaktifkan Device Admin (Siapkan Uninstall)")
+        composeTestRule.onNodeWithText("Nonaktifkan Device Admin")
             .performScrollTo()
             .performClick()
-        composeTestRule.onNodeWithText("Nonaktifkan Device Administrator?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nonaktifkan Device Admin?").assertIsDisplayed()
         composeTestRule.onNodeWithText("uninstall", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Nonaktifkan").performClick()
 
@@ -169,26 +201,34 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = { deleteAllCalled = true },
                     onRefreshReadiness = {},
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Hapus Semua Data?").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Device Administrator juga akan dinonaktifkan", substring = true)
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Reset Aplikasi?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Device Admin dinonaktifkan", substring = true)
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Batal").performClick()
         assertFalse(deleteAllCalled)
 
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Ya, Hapus Semua").performClick()
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ya, Reset").performClick()
         assertTrue(deleteAllCalled)
     }
 
@@ -216,11 +256,19 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = { soundClicked = true },
                     onTestAlarm = { testAlarmClicked = true },
                     onOpenChannelSettings = { channelSettingsClicked = true },
                     onRequestNotificationPermission = { requestPermissionClicked = true },
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -228,8 +276,9 @@ class SettingsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Uji Alarm").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Pengaturan Saluran Notifikasi").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Saluran Notifikasi").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Izinkan Notifikasi").performScrollTo().performClick()
 
         assertTrue(soundClicked)
@@ -314,11 +363,19 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -328,5 +385,333 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Hening (tanpa suara)")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `location row displays permission status and Izinkan button when enabled without permission`() {
+        var toggledTo: Boolean? = null
+        var requestPermissionCalled = false
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = false,
+                        hasFineLocationPermission = false,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = { toggledTo = it },
+                    onRequestLocationPermission = { requestPermissionCalled = true },
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izin lokasi belum diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        assertTrue(requestPermissionCalled)
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().performClick()
+        assertEquals(false, toggledTo)
+    }
+
+    @Test
+    fun `location row displays precise and approximate permission labels without Izinkan button`() {
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = true,
+                        hasFineLocationPermission = true,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin lokasi diberikan (presisi)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
+    }
+
+    @Test
+    fun `location row displays approximate permission label when coarse granted`() {
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = true,
+                        hasFineLocationPermission = false,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin lokasi diberikan (perkiraan)")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `camera row displays denied with Izinkan button, granted, and front unavailable states`() {
+        var toggledTo: Boolean? = null
+        var requestCameraPermissionCalled = false
+        val uiState = mutableStateOf(
+            SettingsUiState(
+                cameraEnabled = true,
+                hasCameraPermission = false,
+                hasFrontCamera = true,
+            ),
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = uiState.value,
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = { toggledTo = it },
+                    onRequestCameraPermission = { requestCameraPermissionCalled = true },
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin kamera belum diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        assertTrue(requestCameraPermissionCalled)
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
+        assertEquals(false, toggledTo)
+
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(hasCameraPermission = true, hasFrontCamera = true)
+        }
+        composeTestRule.onNodeWithText("Izin kamera diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
+
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(hasCameraPermission = false, hasFrontCamera = false)
+        }
+        composeTestRule.onNodeWithText("Kamera depan tidak tersedia di perangkat ini")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
+    }
+
+    @Test
+    fun `telegram settings display toggle, Belum dikonfigurasi, privacy disclosure, and config dialog`() {
+        var telegramToggled: Boolean? = null
+        val savedConfigs = mutableListOf<Pair<String?, String?>>()
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        telegramEnabled = false,
+                        telegramBotToken = null,
+                        telegramChatId = null,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = { telegramToggled = it },
+                    onTelegramConfigSaved = { token, chatId -> savedConfigs.add(token to chatId) },
+                    onDetectTelegramChatId = {},
+                    onTestTelegram = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Alert Telegram Otomatis").performScrollTo().performClick()
+        assertEquals(true, telegramToggled)
+
+        composeTestRule.onNodeWithText(
+            "Token dienkripsi lokal via Android Keystore.",
+        ).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Uji Kirim Telegram").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Belum dikonfigurasi").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Simpan").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("123:BOT_SECRET")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-10012345")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+        assertEquals(listOf("123:BOT_SECRET" to "-10012345"), savedConfigs)
+
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("   ")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("   ")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+        assertEquals(listOf("123:BOT_SECRET" to "-10012345", null to null), savedConfigs)
+    }
+
+    @Test
+    fun `telegram dialog supports token visibility toggle, auto-detect Chat ID, and Uji Kirim Telegram feedback`() {
+        val detectedTokens = mutableListOf<String>()
+        var testTelegramClicked = false
+        val uiState = mutableStateOf(
+            SettingsUiState(
+                telegramEnabled = true,
+                telegramBotToken = "123:HIDDEN_TOKEN",
+                telegramChatId = "-100444",
+            ),
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = uiState.value,
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onCameraToggled = {},
+                    onRequestCameraPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
+                    onDetectTelegramChatId = { token -> detectedTokens.add(token) },
+                    onTestTelegram = { testTelegramClicked = true },
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Terhubung • Chat ID: -100444")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("123:HIDDEN_TOKEN").assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("Uji Kirim Telegram")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        assertTrue(testTelegramClicked)
+
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(feedback = SettingsFeedback.TEST_TELEGRAM_SENT)
+        }
+        composeTestRule.onNodeWithText("Uji kirim Telegram berhasil").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription("Tampilkan token bot").performClick()
+        composeTestRule.onNodeWithContentDescription("Sembunyikan token bot").assertIsDisplayed()
+        composeTestRule.onNodeWithText("123:HIDDEN_TOKEN").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Deteksi Chat ID Otomatis").performClick()
+        assertEquals(listOf("123:HIDDEN_TOKEN"), detectedTokens)
+
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(
+                telegramDetectError = "Kirim /start ke bot Telegram Anda terlebih dahulu",
+            )
+        }
+        composeTestRule.onNodeWithText("Kirim /start ke bot Telegram Anda terlebih dahulu").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread {
+            uiState.value = uiState.value.copy(
+                telegramDetectError = null,
+                detectedTelegramChatId = "987654321",
+            )
+        }
+        composeTestRule.onNodeWithText("987654321").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Batal").performClick()
     }
 }

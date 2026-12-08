@@ -14,7 +14,7 @@ enum class AlarmStatus {
     FAILED,
 }
 
-enum class EmailStatus {
+enum class TelegramAlertStatus {
     NOT_CONFIGURED,
     PENDING,
     SENT,

@@ -6,6 +6,7 @@ import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.usecase.DateFilterRangeResolver
 import com.xguard.app.domain.usecase.GetHistoryUseCase
@@ -220,6 +221,25 @@ class HistoryViewModelTest {
             eventsFlow.map { list -> list.firstOrNull { it.id == id } }
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> = Result.success(Unit)
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updateTelegramStatus(
+            id: String,
+            status: com.xguard.app.domain.model.TelegramAlertStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

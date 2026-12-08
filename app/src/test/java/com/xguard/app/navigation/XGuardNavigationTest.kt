@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -27,11 +30,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.MainActivity
 import com.xguard.app.XGuardApplication
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.LocationSnapshot
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -236,9 +240,9 @@ class XGuardNavigationTest {
             .assertIsSelected()
 
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
-        composeTestRule.waitUntilTextDisplayed("Hapus Semua Data")
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Ya, Hapus Semua").performClick()
+        composeTestRule.waitUntilTextDisplayed("Reset")
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ya, Reset").performClick()
 
         composeTestRule.waitUntilTextDisplayed("Cara Kerja & Persetujuan Privasi")
         composeTestRule.onNodeWithText("Cara Kerja & Persetujuan Privasi").assertIsDisplayed()
@@ -290,6 +294,8 @@ class XGuardNavigationTest {
         }
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         scenario?.onActivity { activity ->
@@ -303,7 +309,7 @@ class XGuardNavigationTest {
         }
         composeTestRule.waitUntilTextDisplayed("Nada alarm dan saluran notifikasi berhasil diperbarui.")
 
-        composeTestRule.onNodeWithText("Pengaturan Saluran Notifikasi").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Saluran Notifikasi").performScrollTo().performClick()
         scenario?.onActivity { activity ->
             val startedChannelSettings = shadowOf(activity).nextStartedActivity
             assertNotNull(startedChannelSettings)
@@ -332,6 +338,8 @@ class XGuardNavigationTest {
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         val launchedPickerIntent = startedPicker.intent
@@ -373,6 +381,8 @@ class XGuardNavigationTest {
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         scenario?.onActivity { activity ->
@@ -436,6 +446,295 @@ class XGuardNavigationTest {
         }
     }
 
+    @Test
+    fun `Onboarding never requests location or camera permissions across all four steps`() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        completeOnboardingFlow()
+
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        scenario?.onActivity { activity ->
+            val requested = shadowOf(activity).lastRequestedPermission?.requestedPermissions?.toList().orEmpty()
+            assertTrue(Manifest.permission.ACCESS_FINE_LOCATION !in requested)
+            assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION !in requested)
+            assertTrue(Manifest.permission.CAMERA !in requested)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings location toggle requests runtime permissions updates status and falls back to app details on permanent denial`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Rekam Lokasi Kejadian")
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        val requested = permissionRequest.requestedPermissions.toSet()
+        assertTrue(requested.contains(Manifest.permission.ACCESS_FINE_LOCATION))
+        assertTrue(requested.contains(Manifest.permission.ACCESS_COARSE_LOCATION))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).clearNextStartedActivities()
+            shadowOf(activity).denyPermissions(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+                intArrayOf(
+                    PackageManager.PERMISSION_DENIED,
+                    PackageManager.PERMISSION_DENIED,
+                ),
+            )
+
+            val detailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(detailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, detailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), detailsIntent.data)
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izinkan")
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val repeatDetailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(repeatDetailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, repeatDetailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), repeatDetailsIntent.data)
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta launches geo intent when maps app exists`() {
+        val mapsComponent = ComponentName("com.example.maps", "com.example.maps.MapsActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(mapsComponent)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            mapsComponent,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("geo")
+            },
+        )
+
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-maps-geo",
+                    failedAttempts = 4,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-maps-geo")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        scenario?.onActivity { activity ->
+            val startedMaps = shadowOf(activity).nextStartedActivity
+            assertNotNull(startedMaps)
+            assertEquals(Intent.ACTION_VIEW, startedMaps.action)
+            assertEquals(
+                "geo:-6.200000,106.816666?q=-6.200000,106.816666(X-Guard)",
+                startedMaps.data?.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta falls back to Google Maps web URL when geo handler is absent`() {
+        val browserComponent = ComponentName("com.example.browser", "com.example.browser.BrowserActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(browserComponent)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            browserComponent,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("https")
+            },
+        )
+
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-maps-web",
+                    failedAttempts = 4,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-maps-web")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        scenario?.onActivity { activity ->
+            val startedWeb = shadowOf(activity).nextStartedActivity
+            assertNotNull(startedWeb)
+            assertEquals(Intent.ACTION_VIEW, startedWeb.action)
+            assertEquals(
+                "https://maps.google.com/?q=-6.200000,106.816666",
+                startedWeb.data?.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta shows Snackbar safely when neither geo nor web handler exists`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-no-maps-app",
+                    failedAttempts = 3,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-no-maps-app")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        composeTestRule.waitUntilTextDisplayed(
+            "Tidak ditemukan aplikasi peta atau peramban di perangkat ini.",
+        )
+    }
+
+    @Test
+    fun `Settings Telegram configuration saves encrypted token safely and EventDetail displays Telegram section`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-tg-nav",
+                    failedAttempts = 5,
+                    telegramStatus = TelegramAlertStatus.PENDING,
+                ),
+            ).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+
+        composeTestRule.waitUntilTextDisplayed("Bot Telegram")
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("12345:ROBO_TOKEN")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-100555")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+
+        composeTestRule.waitUntilTextDisplayed("Terhubung • Chat ID: -100555")
+        val savedSettings = runBlocking {
+            app.container.settingsRepository.getCurrentSettings().getOrThrow()
+        }
+        assertEquals("12345:ROBO_TOKEN", savedSettings.telegramBotToken)
+        assertEquals("-100555", savedSettings.telegramChatId)
+
+        composeTestRule.onNode(hasText("Riwayat") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("5 percobaan autentikasi gagal", substring = true)
+        composeTestRule.onNodeWithText("5 percobaan autentikasi gagal", substring = true).performClick()
+
+        composeTestRule.waitUntilTextDisplayed("Peringatan Telegram")
+        composeTestRule.onNodeWithText("Menunggu jaringan (otomatis)").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("-100555").performScrollTo().assertIsDisplayed()
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings camera toggle requests CAMERA permission and falls back to app details on permanent denial`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera")
+
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).clearNextStartedActivities()
+            shadowOf(activity).denyPermissions(Manifest.permission.CAMERA)
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(Manifest.permission.CAMERA),
+                intArrayOf(PackageManager.PERMISSION_DENIED),
+            )
+
+            val detailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(detailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, detailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), detailsIntent.data)
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izinkan")
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val repeatDetailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(repeatDetailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, repeatDetailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), repeatDetailsIntent.data)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings camera toggle refreshes permission label when CAMERA permission is granted`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera")
+
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).grantPermissions(Manifest.permission.CAMERA)
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(Manifest.permission.CAMERA),
+                intArrayOf(PackageManager.PERMISSION_GRANTED),
+            )
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izin kamera diberikan")
+        composeTestRule.onNodeWithText("Izin kamera diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
+    }
+
     private fun completeOnboardingFlow() {
         composeTestRule.waitUntilTextDisplayed("Cara Kerja & Persetujuan Privasi")
         composeTestRule.onNodeWithText("Saya memahami batasan sistem di atas", substring = true)
@@ -456,14 +755,24 @@ class XGuardNavigationTest {
     private fun createSampleEvent(
         id: String,
         failedAttempts: Int,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        telegramStatus: TelegramAlertStatus = TelegramAlertStatus.NOT_CONFIGURED,
     ): IntrusionEvent = IntrusionEvent(
         id = id,
         timestamp = 1_765_100_000_000L,
         failedAttempts = failedAttempts,
         unlockedAfterTimestamp = null,
+        latitude = latitude,
+        longitude = longitude,
+        locationSource = if (latitude != null && longitude != null) {
+            LocationSnapshot.SOURCE_FUSED_LAST_KNOWN
+        } else {
+            null
+        },
         alarmStatus = AlarmStatus.TRIGGERED,
         photoStatus = PhotoStatus.NOT_ENABLED,
-        emailStatus = EmailStatus.NOT_CONFIGURED,
+        telegramStatus = telegramStatus,
     )
 
     private fun waitForNextStartedActivityForResult(
@@ -479,6 +788,21 @@ class XGuardNavigationTest {
             started != null
         }
         return requireNotNull(started)
+    }
+
+    private fun waitForLastRequestedPermission(
+        timeoutMillis: Long = 5_000L,
+    ): ShadowActivity.PermissionsRequest {
+        var request: ShadowActivity.PermissionsRequest? = null
+        composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+            scenario?.onActivity { activity ->
+                if (request == null) {
+                    request = shadowOf(activity).lastRequestedPermission
+                }
+            }
+            request != null
+        }
+        return requireNotNull(request)
     }
 
     private fun ComposeTestRule.waitUntilTextDisplayed(

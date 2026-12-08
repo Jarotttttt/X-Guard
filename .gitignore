@@ -4,4 +4,6 @@ app/build/
 .idea/
 local.properties
 *.keystore
+*.jks
+keystore.properties
 .superpowers/

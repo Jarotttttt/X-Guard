@@ -7,12 +7,32 @@ import java.nio.file.InvalidPathException
 class EvidenceStorageManager(filesDir: File) {
 
     val evidenceDir: File = File(filesDir, EVIDENCE_DIR_NAME)
-    private val photosDir: File = File(evidenceDir, PHOTOS_DIR_NAME)
+    val photosDir: File
+        get() = File(evidenceDir, PHOTOS_DIR_NAME)
     private val exportsDir: File = File(evidenceDir, EXPORTS_DIR_NAME)
 
     fun ensureDirectories() {
         ensureDirectory(photosDir)
         ensureDirectory(exportsDir)
+    }
+
+    fun createPhotoFile(eventId: String, timestamp: Long, suffix: String = ""): File {
+        ensureDirectory(photosDir)
+        val safeEventId = eventId
+            .replace('/', '_')
+            .replace('\\', '_')
+            .replace('\u0000', '_')
+        val safeSuffix = suffix
+            .trim()
+            .replace('/', '_')
+            .replace('\\', '_')
+            .replace('\u0000', '_')
+        val fileName = if (safeSuffix.isEmpty()) {
+            "event_${safeEventId}_${timestamp}.jpg"
+        } else {
+            "event_${safeEventId}_${timestamp}_${safeSuffix}.jpg"
+        }
+        return File(photosDir, fileName)
     }
 
     /**

@@ -10,8 +10,8 @@ import com.xguard.app.data.local.database.XGuardDatabase
 import com.xguard.app.data.local.entity.EvidenceFileEntity
 import com.xguard.app.data.local.entity.IntrusionEventEntity
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -175,6 +175,84 @@ class XGuardDatabaseTest {
             }
         }
 
+    @Test
+    fun `updateLocation and updateTelegramStatus persist changes only to target event`() = runTest {
+        intrusionEventDao.insertEvent(createEventEntity(id = "e1", timestamp = 1_000L))
+        intrusionEventDao.insertEvent(createEventEntity(id = "e2", timestamp = 2_000L))
+
+        intrusionEventDao.updateLocation(
+            id = "e1",
+            latitude = -6.2088,
+            longitude = 106.8456,
+            accuracy = 12.5f,
+            locationTimestamp = 1_100L,
+            locationSource = "Fused Last Known",
+        )
+        intrusionEventDao.updateTelegramStatus(id = "e1", telegramStatus = TelegramAlertStatus.PENDING.name)
+
+        val updated = intrusionEventDao.getEventById("e1")
+        assertEquals(-6.2088, updated?.latitude ?: 0.0, 0.0001)
+        assertEquals(106.8456, updated?.longitude ?: 0.0, 0.0001)
+        assertEquals(12.5f, updated?.locationAccuracy ?: 0f, 0.001f)
+        assertEquals(1_100L, updated?.locationTimestamp)
+        assertEquals("Fused Last Known", updated?.locationSource)
+        assertEquals(TelegramAlertStatus.PENDING.name, updated?.emailStatus)
+
+        val untouched = intrusionEventDao.getEventById("e2")
+        assertNull(untouched?.latitude)
+        assertNull(untouched?.longitude)
+        assertNull(untouched?.locationAccuracy)
+        assertNull(untouched?.locationTimestamp)
+        assertNull(untouched?.locationSource)
+        assertEquals(TelegramAlertStatus.NOT_CONFIGURED.name, untouched?.emailStatus)
+
+        intrusionEventDao.updateLocation(
+            id = "e2",
+            latitude = null,
+            longitude = null,
+            accuracy = null,
+            locationTimestamp = null,
+            locationSource = "Unavailable",
+        )
+        intrusionEventDao.updateTelegramStatus(id = "e1", telegramStatus = TelegramAlertStatus.SENT.name)
+
+        assertEquals("Unavailable", intrusionEventDao.getEventById("e2")?.locationSource)
+        assertNull(intrusionEventDao.getEventById("e2")?.latitude)
+        assertEquals(TelegramAlertStatus.SENT.name, intrusionEventDao.getEventById("e1")?.emailStatus)
+    }
+
+    @Test
+    fun `updatePhoto persists photoPath and photoStatus only to target event`() = runTest {
+        intrusionEventDao.insertEvent(createEventEntity(id = "e1", timestamp = 1_000L))
+        intrusionEventDao.insertEvent(createEventEntity(id = "e2", timestamp = 2_000L))
+
+        intrusionEventDao.updatePhoto(
+            id = "e1",
+            photoPath = "/data/user/0/com.xguard.app/files/evidence/photos/event_e1_1000.jpg",
+            photoStatus = PhotoStatus.CAPTURED.name,
+        )
+
+        val updated = intrusionEventDao.getEventById("e1")
+        assertEquals(
+            "/data/user/0/com.xguard.app/files/evidence/photos/event_e1_1000.jpg",
+            updated?.photoPath,
+        )
+        assertEquals(PhotoStatus.CAPTURED.name, updated?.photoStatus)
+
+        val untouched = intrusionEventDao.getEventById("e2")
+        assertNull(untouched?.photoPath)
+        assertEquals(PhotoStatus.NOT_ENABLED.name, untouched?.photoStatus)
+
+        intrusionEventDao.updatePhoto(
+            id = "e1",
+            photoPath = null,
+            photoStatus = PhotoStatus.FAILED.name,
+        )
+        val cleared = intrusionEventDao.getEventById("e1")
+        assertNull(cleared?.photoPath)
+        assertEquals(PhotoStatus.FAILED.name, cleared?.photoStatus)
+    }
+
     private fun createEventEntity(
         id: String,
         timestamp: Long,
@@ -194,7 +272,7 @@ class XGuardDatabaseTest {
         photoPath = null,
         photoStatus = PhotoStatus.NOT_ENABLED.name,
         alarmStatus = alarmStatus,
-        emailStatus = EmailStatus.NOT_CONFIGURED.name,
+        emailStatus = TelegramAlertStatus.NOT_CONFIGURED.name,
     )
 
     private fun createEvidenceEntity(

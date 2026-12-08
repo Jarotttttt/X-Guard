@@ -21,6 +21,7 @@ import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
@@ -160,7 +161,7 @@ class XGuardDeviceAdminReceiverTest {
         dispatchViaBroadcast(failReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
         val failPending = shadowOf(failReceiver).originalPendingResult
         assertNotNull(failPending)
-        app.testDispatcher.scheduler.advanceTimeBy(7_999L)
+        app.testDispatcher.scheduler.advanceTimeBy(8_999L)
         app.testDispatcher.scheduler.runCurrent()
         assertFalse(shadowOf(failPending).future.isDone)
 
@@ -281,7 +282,11 @@ class XGuardDeviceAdminReceiverTest {
         assertTrue(shadowOf(successPending).future.isDone)
         assertFalse(shadowOf(failPending).future.isDone)
 
-        app.testDispatcher.scheduler.advanceTimeBy(3_000L)
+        app.testDispatcher.scheduler.advanceTimeBy(3_999L)
+        app.testDispatcher.scheduler.runCurrent()
+        assertFalse(shadowOf(failPending).future.isDone)
+
+        app.testDispatcher.scheduler.advanceTimeBy(1L)
         app.testDispatcher.scheduler.runCurrent()
         assertTrue(shadowOf(failPending).future.isDone)
     }
@@ -444,6 +449,11 @@ class XGuardDeviceAdminReceiverTest {
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> =
+            Result.success(Unit)
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
             if (recordDelayMillis > 0L) {
@@ -499,6 +509,50 @@ class XGuardDeviceAdminReceiverTest {
             }
             return Result.success(Unit)
         }
+
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationAccuracy = accuracy,
+                    locationTimestamp = locationTimestamp,
+                    locationSource = locationSource,
+                )
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateTelegramStatus(
+            id: String,
+            status: com.xguard.app.domain.model.TelegramAlertStatus,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(telegramStatus = status)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(photoPath = photoPath, photoStatus = photoStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
 
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> {
             markUnlockedCalls.add(sinceTimestamp to unlockedAt)

@@ -41,6 +41,32 @@ interface IntrusionEventDao {
     @Query(
         """
         UPDATE intrusion_events
+        SET latitude = :latitude,
+            longitude = :longitude,
+            locationAccuracy = :accuracy,
+            locationTimestamp = :locationTimestamp,
+            locationSource = :locationSource
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateLocation(
+        id: String,
+        latitude: Double?,
+        longitude: Double?,
+        accuracy: Float?,
+        locationTimestamp: Long?,
+        locationSource: String?,
+    )
+
+    @Query("UPDATE intrusion_events SET emailStatus = :telegramStatus WHERE id = :id")
+    suspend fun updateTelegramStatus(id: String, telegramStatus: String)
+
+    @Query("UPDATE intrusion_events SET photoPath = :photoPath, photoStatus = :photoStatus WHERE id = :id")
+    suspend fun updatePhoto(id: String, photoPath: String?, photoStatus: String)
+
+    @Query(
+        """
+        UPDATE intrusion_events
         SET unlockedAfterTimestamp = :unlockedAt
         WHERE timestamp >= :sinceTimestamp
           AND unlockedAfterTimestamp IS NULL

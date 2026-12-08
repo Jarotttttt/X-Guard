@@ -20,6 +20,7 @@ class AndroidSecurityAlarmService(
     private val permissionChecker: NotificationPermissionChecker =
         AndroidNotificationPermissionChecker(context),
     private val notificationPoster: ((Int, Notification) -> Unit)? = null,
+    private val alarmAudioController: AlarmAudioController? = null,
 ) : SecurityAlarmService {
 
     private val appContext: Context = context.applicationContext ?: context
@@ -47,11 +48,19 @@ class AndroidSecurityAlarmService(
             title = appContext.getString(R.string.notification_alarm_public_title),
             body = body,
             pendingIntent = pendingIntent,
+            allowLockscreenDismiss = false,
         )
-        return postNotification(
+        val result = postNotification(
             notificationId = notificationIdForEvent(eventId),
             notification = notification,
         )
+        if (result.isSuccess) {
+            alarmAudioController?.startAlarm(
+                soundUri = settings.alarmSoundUri,
+                durationMinutes = settings.alarmDurationMinutes,
+            )
+        }
+        return result
     }
 
     override fun triggerTestAlarm(settings: SecuritySettings): Result<Unit> {
@@ -69,14 +78,23 @@ class AndroidSecurityAlarmService(
             title = appContext.getString(R.string.notification_alarm_test_title),
             body = body,
             pendingIntent = pendingIntent,
+            allowLockscreenDismiss = true,
         )
-        return postNotification(
+        val result = postNotification(
             notificationId = SecurityAlarmService.TEST_ALARM_NOTIFICATION_ID,
             notification = notification,
         )
+        if (result.isSuccess) {
+            alarmAudioController?.startAlarm(
+                soundUri = settings.alarmSoundUri,
+                durationMinutes = settings.alarmDurationMinutes,
+            )
+        }
+        return result
     }
 
     override fun cancelAllAlarms() {
+        alarmAudioController?.stopAlarm()
         NotificationManagerCompat.from(appContext).cancelAll()
     }
 
@@ -85,15 +103,17 @@ class AndroidSecurityAlarmService(
         title: String,
         body: String,
         pendingIntent: PendingIntent,
+        allowLockscreenDismiss: Boolean,
     ): Notification {
         val publicNotification = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_xguard_notification)
             .setContentTitle(appContext.getString(R.string.notification_alarm_public_title))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(!allowLockscreenDismiss)
             .build()
 
-        return NotificationCompat.Builder(appContext, channelId)
+        val builder = NotificationCompat.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_xguard_notification)
             .setContentTitle(title)
             .setContentText(body)
@@ -103,8 +123,32 @@ class AndroidSecurityAlarmService(
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotification)
             .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
+            .setOngoing(!allowLockscreenDismiss)
+            .setAutoCancel(allowLockscreenDismiss)
+
+        if (allowLockscreenDismiss) {
+            val stopAlarmPendingIntent = createStopAlarmPendingIntent()
+            builder.setDeleteIntent(stopAlarmPendingIntent)
+            builder.addAction(
+                0,
+                appContext.getString(R.string.notification_alarm_action_stop),
+                stopAlarmPendingIntent,
+            )
+        }
+
+        return builder.build()
+    }
+
+    private fun createStopAlarmPendingIntent(): PendingIntent {
+        val intent = Intent(appContext, StopAlarmReceiver::class.java).apply {
+            action = StopAlarmReceiver.ACTION_STOP_ALARM
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            STOP_ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun createMainActivityPendingIntent(
@@ -173,5 +217,6 @@ class AndroidSecurityAlarmService(
         const val MAIN_ACTIVITY_CLASS_NAME = "com.xguard.app.MainActivity"
         const val POST_NOTIFICATIONS_PERMISSION = "android.permission.POST_NOTIFICATIONS"
         const val NON_NEGATIVE_INT_MASK = 0x7fffffff
+        const val STOP_ALARM_REQUEST_CODE = 9002
     }
 }

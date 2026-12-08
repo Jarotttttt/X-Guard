@@ -8,11 +8,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.ProtectionIssue
 import com.xguard.app.domain.model.ProtectionState
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertEquals
@@ -131,7 +131,7 @@ class DashboardScreenTest {
             unlockedAfterTimestamp = 1_765_100_120_000L,
             alarmStatus = AlarmStatus.TRIGGERED,
             photoStatus = PhotoStatus.NOT_ENABLED,
-            emailStatus = EmailStatus.NOT_CONFIGURED,
+            telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
         )
 
         composeTestRule.setContent {
@@ -183,12 +183,12 @@ class DashboardScreenTest {
 
         assertTrue(refreshCount >= 1)
         composeTestRule.onNodeWithText(
-            "Buka kunci perangkat minimal satu kali setelah restart",
+            "Setelah restart, buka kunci HP 1x agar X-Guard aktif kembali.",
             substring = true,
         )
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("minimal 4 digit atau 4 titik pola", substring = true)
+        composeTestRule.onNodeWithText("salah PIN/sandi/pola min. 4 digit/titik", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("sidik jari", substring = true)

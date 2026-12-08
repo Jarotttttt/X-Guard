@@ -11,6 +11,8 @@ import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -53,6 +55,46 @@ class IntrusionRepositoryImpl(
     override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> =
         runLocalOperation {
             intrusionEventDao.updateAlarmStatus(id = id, alarmStatus = alarmStatus.name)
+        }
+
+    override suspend fun updateLocation(
+        id: String,
+        latitude: Double?,
+        longitude: Double?,
+        accuracy: Float?,
+        locationTimestamp: Long?,
+        locationSource: String?,
+    ): Result<Unit> = runLocalOperation {
+        intrusionEventDao.updateLocation(
+            id = id,
+            latitude = latitude,
+            longitude = longitude,
+            accuracy = accuracy,
+            locationTimestamp = locationTimestamp,
+            locationSource = locationSource,
+        )
+    }
+
+    override suspend fun updateTelegramStatus(id: String, status: TelegramAlertStatus): Result<Unit> =
+        runLocalOperation {
+            intrusionEventDao.updateTelegramStatus(id = id, telegramStatus = status.name)
+        }
+
+    override suspend fun updatePhoto(
+        id: String,
+        photoPath: String?,
+        photoStatus: PhotoStatus,
+    ): Result<Unit> = runLocalOperation {
+        intrusionEventDao.updatePhoto(
+            id = id,
+            photoPath = photoPath,
+            photoStatus = photoStatus.name,
+        )
+    }
+
+    override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+        runLocalOperation {
+            evidenceFileDao.insertEvidenceFile(evidenceFile.toEntity())
         }
 
     override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =

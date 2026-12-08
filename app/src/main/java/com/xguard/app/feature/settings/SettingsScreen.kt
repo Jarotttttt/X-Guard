@@ -2,35 +2,47 @@ package com.xguard.app.feature.settings
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -38,6 +50,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,10 +65,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.xguard.app.R
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.service.alarm.BuiltInAlarmSounds
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 
@@ -67,14 +87,27 @@ fun SettingsScreen(
     onActivateDeviceAdmin: () -> Unit,
     onDeactivateDeviceAdmin: () -> Unit,
     onRetentionDaysSelected: (Int) -> Unit,
+    onLocationToggled: (Boolean) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onCameraToggled: (Boolean) -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onAlarmToggled: (Boolean) -> Unit,
     onSelectAlarmSound: () -> Unit,
     onTestAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onTelegramToggled: (Boolean) -> Unit,
+    onTelegramConfigSaved: (String?, String?) -> Unit,
+    onDetectTelegramChatId: (String) -> Unit,
+    onTestTelegram: () -> Unit,
     onDeleteAllConfirmed: () -> Unit,
     onRefreshReadiness: () -> Unit,
     modifier: Modifier = Modifier,
+    onCameraCaptureModeSelected: (CameraCaptureMode) -> Unit = {},
+    onAlarmSoundPicked: (String?) -> Unit = {},
+    onAlarmDurationSelected: (Int) -> Unit = {},
+    onStopAlarm: () -> Unit = {},
+    onResetTelegramDialogState: () -> Unit = {},
     onOpenLockScreenSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -83,6 +116,18 @@ fun SettingsScreen(
 
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
+    var showTelegramConfigDialog by remember { mutableStateOf(false) }
+    var showAlarmSoundDialog by remember { mutableStateOf(false) }
+    var draftBotToken by remember { mutableStateOf("") }
+    var draftChatId by remember { mutableStateOf("") }
+    var showBotToken by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showTelegramConfigDialog, state.detectedTelegramChatId) {
+        val detected = state.detectedTelegramChatId?.takeIf { it.isNotBlank() }
+        if (showTelegramConfigDialog && detected != null) {
+            draftChatId = detected
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         onRefreshReadiness()
@@ -155,6 +200,157 @@ fun SettingsScreen(
         )
     }
 
+    if (showTelegramConfigDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showTelegramConfigDialog = false
+                showBotToken = false
+                onResetTelegramDialogState()
+            },
+            title = {
+                Text(text = stringResource(R.string.settings_telegram_config_dialog_title))
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_telegram_config_dialog_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = draftBotToken,
+                        onValueChange = { draftBotToken = it },
+                        label = {
+                            Text(text = stringResource(R.string.settings_telegram_bot_token_label))
+                        },
+                        supportingText = {
+                            Text(text = stringResource(R.string.settings_telegram_bot_token_hint))
+                        },
+                        singleLine = true,
+                        visualTransformation = if (showBotToken) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showBotToken = !showBotToken },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (showBotToken) {
+                                        XGuardIcons.VisibilityOff
+                                    } else {
+                                        XGuardIcons.Visibility
+                                    },
+                                    contentDescription = stringResource(
+                                        if (showBotToken) {
+                                            R.string.settings_telegram_bot_token_hide_cd
+                                        } else {
+                                            R.string.settings_telegram_bot_token_show_cd
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        onClick = { onDetectTelegramChatId(draftBotToken) },
+                        enabled = !state.isDetectingTelegramChatId,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        if (state.isDetectingTelegramChatId) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        Text(text = stringResource(R.string.settings_telegram_action_detect_chat_id))
+                    }
+                    val detectError = state.telegramDetectError
+                    if (!detectError.isNullOrBlank()) {
+                        Text(
+                            text = detectError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = draftChatId,
+                        onValueChange = { draftChatId = it },
+                        label = {
+                            Text(text = stringResource(R.string.settings_telegram_chat_id_label))
+                        },
+                        supportingText = {
+                            Text(text = stringResource(R.string.settings_telegram_chat_id_hint))
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Done,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showTelegramConfigDialog = false
+                        showBotToken = false
+                        onResetTelegramDialogState()
+                        onTelegramConfigSaved(
+                            draftBotToken.trim().ifEmpty { null },
+                            draftChatId.trim().ifEmpty { null },
+                        )
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_telegram_config_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showTelegramConfigDialog = false
+                        showBotToken = false
+                        onResetTelegramDialogState()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_telegram_config_cancel))
+                }
+            },
+        )
+    }
+
+    if (showAlarmSoundDialog) {
+        AlarmSoundPickerDialog(
+            currentSoundUri = state.alarmSoundUri,
+            onSelectSoundUri = { uri ->
+                showAlarmSoundDialog = false
+                onAlarmSoundPicked(uri)
+            },
+            onPickFromDevice = {
+                showAlarmSoundDialog = false
+                onSelectAlarmSound()
+            },
+            onDismiss = { showAlarmSoundDialog = false },
+        )
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -187,23 +383,50 @@ fun SettingsScreen(
 
             EvidenceSettingsSection(
                 retentionDays = state.retentionDays,
+                locationEnabled = state.locationEnabled,
+                hasAnyLocationPermission = state.hasAnyLocationPermission,
+                hasFineLocationPermission = state.hasFineLocationPermission,
+                hasBackgroundLocationPermission = state.hasBackgroundLocationPermission,
+                cameraEnabled = state.cameraEnabled,
+                cameraCaptureMode = state.cameraCaptureMode,
+                hasCameraPermission = state.hasCameraPermission,
+                hasFrontCamera = state.hasFrontCamera,
+                hasBackCamera = state.hasBackCamera,
                 onRetentionDaysSelected = onRetentionDaysSelected,
+                onLocationToggled = onLocationToggled,
+                onRequestLocationPermission = onRequestLocationPermission,
+                onCameraToggled = onCameraToggled,
+                onCameraCaptureModeSelected = onCameraCaptureModeSelected,
+                onRequestCameraPermission = onRequestCameraPermission,
             )
 
             AlertsSettingsSection(
                 state = state,
                 alarmSoundLabel = resolveAlarmSoundLabel(context = context, soundUri = state.alarmSoundUri),
                 onAlarmToggled = onAlarmToggled,
-                onSelectAlarmSound = onSelectAlarmSound,
+                onSelectAlarmSound = { showAlarmSoundDialog = true },
+                onAlarmDurationSelected = onAlarmDurationSelected,
                 onTestAlarm = onTestAlarm,
+                onStopAlarm = onStopAlarm,
                 onOpenChannelSettings = onOpenChannelSettings,
                 onRequestNotificationPermission = onRequestNotificationPermission,
+                onTelegramToggled = onTelegramToggled,
+                onOpenTelegramConfigDialog = {
+                    draftBotToken = state.telegramBotToken.orEmpty()
+                    draftChatId = state.telegramChatId.orEmpty()
+                    showBotToken = false
+                    onResetTelegramDialogState()
+                    showTelegramConfigDialog = true
+                },
+                onTestTelegram = onTestTelegram,
             )
 
             PrivacySettingsSection(
                 isDeletingAll = state.isDeletingAll,
                 onRequestDeleteAll = { showDeleteAllDialog = true },
             )
+
+            AboutAppSection()
         }
     }
 }
@@ -408,8 +631,24 @@ private fun ProtectionSettingsSection(
 @Composable
 private fun EvidenceSettingsSection(
     retentionDays: Int,
+    locationEnabled: Boolean,
+    hasAnyLocationPermission: Boolean,
+    hasFineLocationPermission: Boolean,
+    hasBackgroundLocationPermission: Boolean,
+    cameraEnabled: Boolean,
+    cameraCaptureMode: CameraCaptureMode,
+    hasCameraPermission: Boolean,
+    hasFrontCamera: Boolean,
+    hasBackCamera: Boolean,
     onRetentionDaysSelected: (Int) -> Unit,
+    onLocationToggled: (Boolean) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onCameraToggled: (Boolean) -> Unit,
+    onCameraCaptureModeSelected: (CameraCaptureMode) -> Unit,
+    onRequestCameraPermission: () -> Unit,
 ) {
+    val statusColors = LocalXGuardStatusColors.current
+
     SettingsSectionCard(title = stringResource(R.string.settings_section_evidence)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -448,29 +687,202 @@ private fun EvidenceSettingsSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SettingsPlaceholderRow(
-                title = stringResource(R.string.settings_p1_camera_title),
-                subtitle = stringResource(R.string.settings_p1_coming_soon),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_location_toggle_title),
+                    description = stringResource(R.string.settings_location_toggle_body),
+                    checked = locationEnabled,
+                    onCheckedChange = onLocationToggled,
+                )
+
+                val locationStatusText = when {
+                    hasFineLocationPermission ->
+                        stringResource(R.string.settings_location_permission_precise)
+                    hasAnyLocationPermission ->
+                        stringResource(R.string.settings_location_permission_approximate)
+                    else ->
+                        stringResource(R.string.settings_location_permission_denied)
+                }
+                val locationStatusColor = when {
+                    hasAnyLocationPermission -> statusColors.armed
+                    locationEnabled -> statusColors.attentionRequired
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = XGuardIcons.Location,
+                            contentDescription = null,
+                            tint = locationStatusColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = locationStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = locationStatusColor,
+                        )
+                    }
+                    if (locationEnabled && !hasAnyLocationPermission) {
+                        TextButton(
+                            onClick = onRequestLocationPermission,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.readiness_action_allow))
+                        }
+                    }
+                }
+
+                if (locationEnabled && hasAnyLocationPermission && !hasBackgroundLocationPermission) {
+                    Text(
+                        text = stringResource(R.string.settings_location_permission_background_needed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.attentionRequired,
+                    )
+                    OutlinedButton(
+                        onClick = onRequestLocationPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(text = stringResource(R.string.settings_location_action_allow_background))
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SettingsPlaceholderRow(
-                title = stringResource(R.string.settings_p1_location_title),
-                subtitle = stringResource(R.string.settings_p1_coming_soon),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_camera_toggle_title),
+                    description = stringResource(R.string.settings_camera_toggle_body),
+                    checked = cameraEnabled,
+                    onCheckedChange = onCameraToggled,
+                )
+
+                if (cameraEnabled) {
+                    Text(
+                        text = stringResource(R.string.settings_camera_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val cameraModeOptions = listOf(
+                        CameraCaptureMode.FRONT to stringResource(R.string.settings_camera_mode_front),
+                        CameraCaptureMode.BACK to stringResource(R.string.settings_camera_mode_back),
+                        CameraCaptureMode.BOTH to stringResource(R.string.settings_camera_mode_both),
+                    )
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        cameraModeOptions.forEachIndexed { index, (mode, label) ->
+                            SegmentedButton(
+                                selected = cameraCaptureMode == mode,
+                                onClick = { onCameraCaptureModeSelected(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = cameraModeOptions.size,
+                                ),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val hasSelectedCameraHardware = when (cameraCaptureMode) {
+                    CameraCaptureMode.FRONT -> hasFrontCamera
+                    CameraCaptureMode.BACK -> hasBackCamera
+                    CameraCaptureMode.BOTH -> hasFrontCamera || hasBackCamera
+                }
+                val cameraStatusText = when {
+                    !hasSelectedCameraHardware && cameraCaptureMode == CameraCaptureMode.BACK ->
+                        stringResource(R.string.settings_camera_back_unavailable)
+                    !hasSelectedCameraHardware ->
+                        stringResource(R.string.settings_camera_front_unavailable)
+                    hasCameraPermission ->
+                        stringResource(R.string.settings_camera_permission_granted)
+                    else ->
+                        stringResource(R.string.settings_camera_permission_denied)
+                }
+                val cameraStatusColor = when {
+                    !hasSelectedCameraHardware -> statusColors.attentionRequired
+                    hasCameraPermission -> statusColors.armed
+                    cameraEnabled -> statusColors.attentionRequired
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = XGuardIcons.Camera,
+                            contentDescription = null,
+                            tint = cameraStatusColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = cameraStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cameraStatusColor,
+                        )
+                    }
+                    if (cameraEnabled && !hasCameraPermission && hasSelectedCameraHardware) {
+                        TextButton(
+                            onClick = onRequestCameraPermission,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.readiness_action_allow))
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_camera_privacy_disclosure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlertsSettingsSection(
     state: SettingsUiState,
     alarmSoundLabel: String,
     onAlarmToggled: (Boolean) -> Unit,
     onSelectAlarmSound: () -> Unit,
+    onAlarmDurationSelected: (Int) -> Unit,
     onTestAlarm: () -> Unit,
+    onStopAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onTelegramToggled: (Boolean) -> Unit,
+    onOpenTelegramConfigDialog: () -> Unit,
+    onTestTelegram: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
 
@@ -484,44 +896,41 @@ private fun AlertsSettingsSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            Card(
+            SettingsNavigationRow(
+                title = stringResource(R.string.settings_alarm_sound_title),
+                subtitle = alarmSoundLabel,
                 onClick = onSelectAlarmSound,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .semantics(mergeDescendants = true) {},
-                shape = MaterialTheme.shapes.small,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_alarm_duration_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_alarm_duration_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_alarm_sound_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = alarmSoundLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    SecuritySettings.ALLOWED_ALARM_DURATION_MINUTES.forEach { minutes ->
+                        val label = if (minutes == SecuritySettings.ALARM_DURATION_CONTINUOUS) {
+                            stringResource(R.string.settings_alarm_duration_continuous)
+                        } else {
+                            stringResource(R.string.settings_alarm_duration_minutes, minutes)
+                        }
+                        FilterChip(
+                            selected = state.alarmDurationMinutes == minutes,
+                            onClick = { onAlarmDurationSelected(minutes) },
+                            label = { Text(text = label) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
-                    Icon(
-                        imageVector = XGuardIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -533,6 +942,28 @@ private fun AlertsSettingsSection(
                     .defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(text = stringResource(R.string.settings_action_test_alarm))
+            }
+
+            if (state.isAlarmRinging) {
+                Button(
+                    onClick = onStopAlarm,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = XGuardIcons.Stop,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(20.dp),
+                    )
+                    Text(text = stringResource(R.string.settings_action_stop_alarm))
+                }
             }
 
             OutlinedButton(
@@ -573,6 +1004,109 @@ private fun AlertsSettingsSection(
                     }
                 }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_telegram_toggle_title),
+                description = stringResource(R.string.settings_telegram_toggle_body),
+                checked = state.telegramEnabled,
+                onCheckedChange = onTelegramToggled,
+            )
+
+            val isTelegramConfigured = !state.telegramBotToken.isNullOrBlank() &&
+                !state.telegramChatId.isNullOrBlank()
+            val telegramSubtitle = if (isTelegramConfigured) {
+                stringResource(
+                    R.string.settings_telegram_config_configured,
+                    state.telegramChatId.orEmpty().trim(),
+                )
+            } else {
+                stringResource(R.string.settings_telegram_config_not_set)
+            }
+
+            SettingsNavigationRow(
+                title = stringResource(R.string.settings_telegram_config_title),
+                subtitle = telegramSubtitle,
+                onClick = onOpenTelegramConfigDialog,
+            )
+
+            OutlinedButton(
+                onClick = onTestTelegram,
+                enabled = isTelegramConfigured && !state.isTestingTelegram,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                if (state.isTestingTelegram) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(text = stringResource(R.string.settings_telegram_action_test))
+            }
+
+            TelegramFeedbackBanner(
+                feedback = state.feedback,
+                errorMessage = state.telegramTestErrorMessage,
+            )
+
+            Text(
+                text = stringResource(R.string.settings_telegram_privacy_disclosure),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+    }
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.small,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = XGuardIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -583,12 +1117,12 @@ private fun PrivacySettingsSection(
 ) {
     SettingsSectionCard(title = stringResource(R.string.settings_section_privacy)) {
         Text(
-            text = stringResource(R.string.disclosure_local_first),
-            style = MaterialTheme.typography.bodyMedium,
+            text = stringResource(R.string.settings_reset_title),
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = stringResource(R.string.settings_storage_note),
+            text = stringResource(R.string.settings_reset_description),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -611,6 +1145,70 @@ private fun PrivacySettingsSection(
                     .size(20.dp),
             )
             Text(text = stringResource(R.string.settings_action_delete_all))
+        }
+    }
+}
+
+@Composable
+private fun AboutAppSection() {
+    SettingsSectionCard(title = stringResource(R.string.settings_section_about)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = XGuardIcons.ShieldLogo,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(32.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_about_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_about_version_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.settings_about_version_value),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_about_author_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.settings_about_author_value),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -723,25 +1321,38 @@ private fun SettingsStatusRow(
 }
 
 @Composable
-private fun SettingsPlaceholderRow(
-    title: String,
-    subtitle: String,
+private fun TelegramFeedbackBanner(
+    feedback: SettingsFeedback,
+    errorMessage: String?,
 ) {
-    Column(
+    val statusColors = LocalXGuardStatusColors.current
+    val (message, containerColor, textColor) = when (feedback) {
+        SettingsFeedback.TEST_TELEGRAM_SENT -> Triple(
+            stringResource(R.string.settings_feedback_test_telegram_sent),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        SettingsFeedback.TELEGRAM_TEST_FAILED -> Triple(
+            errorMessage?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.settings_feedback_test_telegram_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        else -> return
+    }
+
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = textColor,
+            modifier = Modifier.padding(16.dp),
         )
     }
 }
@@ -750,7 +1361,10 @@ private fun SettingsPlaceholderRow(
 private fun SettingsFeedbackBanner(feedback: SettingsFeedback) {
     val statusColors = LocalXGuardStatusColors.current
     val (message, containerColor, textColor) = when (feedback) {
-        SettingsFeedback.NONE -> return
+        SettingsFeedback.NONE,
+        SettingsFeedback.TEST_TELEGRAM_SENT,
+        SettingsFeedback.TELEGRAM_TEST_FAILED,
+        -> return
         SettingsFeedback.TEST_ALARM_SENT -> Triple(
             stringResource(R.string.onboarding_feedback_test_sent),
             statusColors.armedContainer,
@@ -805,6 +1419,228 @@ private fun SettingsFeedbackBanner(feedback: SettingsFeedback) {
 }
 
 @Composable
+private fun AlarmSoundPickerDialog(
+    currentSoundUri: String?,
+    onSelectSoundUri: (String?) -> Unit,
+    onPickFromDevice: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var playingPresetId by remember { mutableStateOf<String?>(null) }
+    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopPreview() {
+        runCatching {
+            activePlayer?.stop()
+        }
+        runCatching {
+            activePlayer?.release()
+        }
+        activePlayer = null
+        playingPresetId = null
+    }
+
+    fun togglePreview(presetId: String, rawResId: Int) {
+        if (playingPresetId == presetId) {
+            stopPreview()
+            return
+        }
+        stopPreview()
+        val player = runCatching {
+            val afd = context.resources.openRawResourceFd(rawResId)
+            MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                setOnCompletionListener {
+                    stopPreview()
+                }
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        if (player != null) {
+            activePlayer = player
+            playingPresetId = presetId
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopPreview()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            stopPreview()
+            onDismiss()
+        },
+        title = {
+            Text(text = stringResource(R.string.settings_alarm_sound_picker_title))
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_alarm_sound_dialog_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+
+                val isDefaultSelected = currentSoundUri == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable {
+                            stopPreview()
+                            onSelectSoundUri(null)
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = isDefaultSelected,
+                        onClick = null,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_alarm_sound_default),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                val isSilentSelected = currentSoundUri == SecuritySettings.SILENT_SOUND_URI
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable {
+                            stopPreview()
+                            onSelectSoundUri(SecuritySettings.SILENT_SOUND_URI)
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = isSilentSelected,
+                        onClick = null,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_alarm_sound_silent),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                BuiltInAlarmSounds.all.forEach { preset ->
+                    val presetUri = preset.toUriString(context.packageName)
+                    val isSelected = currentSoundUri == presetUri
+                    val isPlaying = playingPresetId == preset.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clickable {
+                                stopPreview()
+                                onSelectSoundUri(presetUri)
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = null,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(preset.titleResId),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(preset.descriptionResId),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { togglePreview(preset.id, preset.rawResId) },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) XGuardIcons.Stop else XGuardIcons.Play,
+                                contentDescription = stringResource(
+                                    if (isPlaying) {
+                                        R.string.settings_alarm_sound_preview_stop_cd
+                                    } else {
+                                        R.string.settings_alarm_sound_preview_play_cd
+                                    },
+                                ),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        stopPreview()
+                        onPickFromDevice()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_alarm_sound_option_device))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    stopPreview()
+                    onDismiss()
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(text = stringResource(R.string.settings_alarm_sound_dialog_close))
+            }
+        },
+    )
+}
+
+@Composable
 private fun resolveAlarmSoundLabel(
     context: Context,
     soundUri: String?,
@@ -814,6 +1650,10 @@ private fun resolveAlarmSoundLabel(
     }
     if (soundUri.isNullOrBlank()) {
         return stringResource(R.string.settings_alarm_sound_default)
+    }
+    val builtIn = BuiltInAlarmSounds.findByUri(context, soundUri)
+    if (builtIn != null) {
+        return stringResource(builtIn.titleResId)
     }
     val resolvedTitle = remember(soundUri) {
         runCatching {

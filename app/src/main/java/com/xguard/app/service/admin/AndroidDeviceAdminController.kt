@@ -41,6 +41,8 @@ class AndroidDeviceAdminController(
 
     override fun isLockScreenSecure(): Boolean = keyguardManager?.isDeviceSecure == true
 
+    override fun isDeviceLocked(): Boolean = keyguardManager?.isDeviceLocked == true
+
     override fun getCurrentFailedPasswordAttempts(): Int = try {
         val count = failedPasswordAttemptsReader?.invoke()
             ?: devicePolicyManager?.currentFailedPasswordAttempts
