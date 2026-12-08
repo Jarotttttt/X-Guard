@@ -225,6 +225,44 @@ object XGuardIcons {
         }
     }
 
+    val Camera: ImageVector by lazy {
+        strokeIcon("XGuardCamera") {
+            moveTo(3.5f, 8f)
+            horizontalLineTo(7.5f)
+            lineTo(9.2f, 5.5f)
+            horizontalLineTo(14.8f)
+            lineTo(16.5f, 8f)
+            horizontalLineTo(20.5f)
+            verticalLineTo(19f)
+            horizontalLineTo(3.5f)
+            close()
+            circleOutline(cx = 12f, cy = 13.5f, r = 3.2f)
+        }
+    }
+
+    val Visibility: ImageVector by lazy {
+        strokeIcon("XGuardVisibility") {
+            moveTo(2.5f, 12f)
+            curveTo(5.2f, 7.2f, 18.8f, 7.2f, 21.5f, 12f)
+            curveTo(18.8f, 16.8f, 5.2f, 16.8f, 2.5f, 12f)
+            close()
+            circleOutline(cx = 12f, cy = 12f, r = 2.6f)
+        }
+    }
+
+    val VisibilityOff: ImageVector by lazy {
+        strokeIcon("XGuardVisibilityOff") {
+            moveTo(4f, 4f)
+            lineTo(20f, 20f)
+            moveTo(9.8f, 7.3f)
+            curveTo(13.6f, 6.6f, 18.7f, 8.2f, 21.5f, 12f)
+            curveTo(20.1f, 14f, 18.2f, 15.4f, 16.2f, 16.1f)
+            moveTo(13.6f, 16.8f)
+            curveTo(9.8f, 17.3f, 5.1f, 15.6f, 2.5f, 12f)
+            curveTo(3.6f, 10.4f, 5f, 9.2f, 6.6f, 8.3f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         buildPath: PathBuilder.() -> Unit,

@@ -8,9 +8,12 @@ import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteAllDataUseCase
+import com.xguard.app.domain.usecase.DetectTelegramChatIdUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
+import com.xguard.app.domain.usecase.TestTelegramAlertUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.camera.CameraPermissionChecker
 import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,7 @@ sealed interface SettingsEffect {
     data object RequestDeviceAdminActivation : SettingsEffect
     data object RequestNotificationPermission : SettingsEffect
     data object RequestLocationPermission : SettingsEffect
+    data object RequestCameraPermission : SettingsEffect
     data object OpenChannelSettings : SettingsEffect
     data class LaunchRingtonePicker(val currentSoundUri: String?) : SettingsEffect
     data object NavigateToOnboarding : SettingsEffect
@@ -38,16 +42,19 @@ class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val deleteAllDataUseCase: DeleteAllDataUseCase,
     private val testSecurityAlarmUseCase: TestSecurityAlarmUseCase,
+    private val detectTelegramChatIdUseCase: DetectTelegramChatIdUseCase,
+    private val testTelegramAlertUseCase: TestTelegramAlertUseCase,
     private val notificationChannelManager: NotificationChannelManager,
     private val retentionScheduler: RetentionScheduler,
     private val deviceAdminController: DeviceAdminController,
     private val notificationPermissionChecker: NotificationPermissionChecker,
     private val locationPermissionChecker: LocationPermissionChecker,
+    private val cameraPermissionChecker: CameraPermissionChecker,
 ) : ViewModel() {
 
-    private val readinessState = MutableStateFlow(readDeviceReadiness())
-    private val locationPermissionState = MutableStateFlow(readLocationPermissionState())
+    private val permissionReadinessState = MutableStateFlow(readPermissionAndReadinessState())
     private val actionFlagsState = MutableStateFlow(ActionFlags())
+    private val telegramTransientState = MutableStateFlow(TelegramTransientState())
     private val feedbackState = MutableStateFlow(SettingsFeedback.NONE)
 
     private val _effects = Channel<SettingsEffect>(Channel.BUFFERED)
@@ -55,26 +62,33 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.settings,
-        readinessState,
-        locationPermissionState,
+        permissionReadinessState,
         actionFlagsState,
+        telegramTransientState,
         feedbackState,
-    ) { settings, readiness, locationPermission, flags, feedback ->
+    ) { settings, permissionReadiness, flags, telegramTransient, feedback ->
         SettingsUiState(
             protectionEnabled = settings.protectionEnabled,
             attemptThreshold = settings.attemptThreshold,
             retentionDays = settings.retentionDays,
             locationEnabled = settings.locationEnabled,
-            hasAnyLocationPermission = locationPermission.hasAnyLocationPermission,
-            hasFineLocationPermission = locationPermission.hasFineLocationPermission,
+            hasAnyLocationPermission = permissionReadiness.hasAnyLocationPermission,
+            hasFineLocationPermission = permissionReadiness.hasFineLocationPermission,
             alarmEnabled = settings.alarmEnabled,
             alarmSoundUri = settings.alarmSoundUri,
             alarmChannelVersion = settings.alarmChannelVersion,
             cameraEnabled = settings.cameraEnabled,
+            hasCameraPermission = permissionReadiness.hasCameraPermission,
+            hasFrontCamera = permissionReadiness.hasFrontCamera,
             telegramEnabled = settings.telegramEnabled,
             telegramBotToken = settings.telegramBotToken,
             telegramChatId = settings.telegramChatId,
-            readiness = readiness,
+            isDetectingTelegramChatId = flags.isDetectingTelegramChatId,
+            detectedTelegramChatId = telegramTransient.detectedTelegramChatId,
+            telegramDetectError = telegramTransient.telegramDetectError,
+            isTestingTelegram = flags.isTestingTelegram,
+            telegramTestErrorMessage = telegramTransient.telegramTestErrorMessage,
+            readiness = permissionReadiness.readiness,
             isDeletingAll = flags.isDeletingAll,
             isTestingAlarm = flags.isTestingAlarm,
             feedback = feedback,
@@ -82,13 +96,23 @@ class SettingsViewModel(
     }
         .catch { throwable ->
             if (throwable is CancellationException) throw throwable
+            val currentPermissions = permissionReadinessState.value
+            val currentFlags = actionFlagsState.value
+            val currentTelegram = telegramTransientState.value
             emit(
                 SettingsUiState(
-                    hasAnyLocationPermission = locationPermissionState.value.hasAnyLocationPermission,
-                    hasFineLocationPermission = locationPermissionState.value.hasFineLocationPermission,
-                    readiness = readinessState.value,
-                    isDeletingAll = actionFlagsState.value.isDeletingAll,
-                    isTestingAlarm = actionFlagsState.value.isTestingAlarm,
+                    hasAnyLocationPermission = currentPermissions.hasAnyLocationPermission,
+                    hasFineLocationPermission = currentPermissions.hasFineLocationPermission,
+                    hasCameraPermission = currentPermissions.hasCameraPermission,
+                    hasFrontCamera = currentPermissions.hasFrontCamera,
+                    isDetectingTelegramChatId = currentFlags.isDetectingTelegramChatId,
+                    detectedTelegramChatId = currentTelegram.detectedTelegramChatId,
+                    telegramDetectError = currentTelegram.telegramDetectError,
+                    isTestingTelegram = currentFlags.isTestingTelegram,
+                    telegramTestErrorMessage = currentTelegram.telegramTestErrorMessage,
+                    readiness = currentPermissions.readiness,
+                    isDeletingAll = currentFlags.isDeletingAll,
+                    isTestingAlarm = currentFlags.isTestingAlarm,
                     feedback = SettingsFeedback.SAVE_FAILED,
                 ),
             )
@@ -97,19 +121,21 @@ class SettingsViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = SettingsUiState(
-                hasAnyLocationPermission = locationPermissionState.value.hasAnyLocationPermission,
-                hasFineLocationPermission = locationPermissionState.value.hasFineLocationPermission,
-                readiness = readinessState.value,
+                hasAnyLocationPermission = permissionReadinessState.value.hasAnyLocationPermission,
+                hasFineLocationPermission = permissionReadinessState.value.hasFineLocationPermission,
+                hasCameraPermission = permissionReadinessState.value.hasCameraPermission,
+                hasFrontCamera = permissionReadinessState.value.hasFrontCamera,
+                readiness = permissionReadinessState.value.readiness,
             ),
         )
 
     fun onProtectionToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setProtectionEnabled(enabled)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -118,10 +144,10 @@ class SettingsViewModel(
         viewModelScope.launch {
             val normalized = SecuritySettings.normalizeThreshold(threshold)
             val result = settingsRepository.setAttemptThreshold(normalized)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -135,6 +161,7 @@ class SettingsViewModel(
     fun onDeactivateDeviceAdmin() {
         val removed = deviceAdminController.removeActiveAdmin()
         refreshReadiness()
+        telegramTransientState.value = telegramTransientState.value.copy(telegramTestErrorMessage = null)
         feedbackState.value = if (removed) {
             SettingsFeedback.ADMIN_DEACTIVATED
         } else {
@@ -151,12 +178,12 @@ class SettingsViewModel(
                 ?: SecuritySettings.DEFAULT_RETENTION_DAYS
             val result = settingsRepository.setRetentionDays(normalized)
             if (result.isSuccess) {
-                feedbackState.value = SettingsFeedback.NONE
+                clearFeedback()
                 if (normalized < previousDays) {
                     retentionScheduler.triggerImmediateCleanup()
                 }
             } else {
-                feedbackState.value = SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -165,12 +192,12 @@ class SettingsViewModel(
         viewModelScope.launch {
             val result = settingsRepository.setLocationEnabled(enabled)
             if (result.isSuccess) {
-                feedbackState.value = SettingsFeedback.NONE
+                clearFeedback()
                 if (enabled && !locationPermissionChecker.hasAnyLocationPermission()) {
                     _effects.send(SettingsEffect.RequestLocationPermission)
                 }
             } else {
-                feedbackState.value = SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -184,21 +211,30 @@ class SettingsViewModel(
     fun onCameraToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setCameraEnabled(enabled)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
+                if (enabled && !cameraPermissionChecker.hasCameraPermission()) {
+                    _effects.send(SettingsEffect.RequestCameraPermission)
+                }
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
+        }
+    }
+
+    fun onRequestCameraPermission() {
+        viewModelScope.launch {
+            _effects.send(SettingsEffect.RequestCameraPermission)
         }
     }
 
     fun onTelegramToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setTelegramEnabled(enabled)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -206,10 +242,84 @@ class SettingsViewModel(
     fun onTelegramConfigSaved(botToken: String?, chatId: String?) {
         viewModelScope.launch {
             val result = settingsRepository.setTelegramConfig(botToken = botToken, chatId = chatId)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
+            }
+        }
+    }
+
+    fun detectTelegramChatId(botToken: String) {
+        if (actionFlagsState.value.isDetectingTelegramChatId) return
+        viewModelScope.launch {
+            actionFlagsState.value = actionFlagsState.value.copy(isDetectingTelegramChatId = true)
+            telegramTransientState.value = telegramTransientState.value.copy(
+                detectedTelegramChatId = null,
+                telegramDetectError = null,
+            )
+            try {
+                val result = detectTelegramChatIdUseCase(botToken)
+                result.fold(
+                    onSuccess = { chatId ->
+                        telegramTransientState.value = telegramTransientState.value.copy(
+                            detectedTelegramChatId = chatId,
+                            telegramDetectError = null,
+                        )
+                    },
+                    onFailure = { throwable ->
+                        telegramTransientState.value = telegramTransientState.value.copy(
+                            detectedTelegramChatId = null,
+                            telegramDetectError = sanitizeTelegramError(
+                                throwable = throwable,
+                                botToken = botToken,
+                                fallback = DEFAULT_DETECT_CHAT_ID_ERROR,
+                            ),
+                        )
+                    },
+                )
+            } finally {
+                actionFlagsState.value = actionFlagsState.value.copy(isDetectingTelegramChatId = false)
+            }
+        }
+    }
+
+    fun onTelegramDialogOpenedOrDismissed() {
+        telegramTransientState.value = telegramTransientState.value.copy(
+            detectedTelegramChatId = null,
+            telegramDetectError = null,
+        )
+    }
+
+    fun onTestTelegram() {
+        if (actionFlagsState.value.isTestingTelegram) return
+        viewModelScope.launch {
+            actionFlagsState.value = actionFlagsState.value.copy(isTestingTelegram = true)
+            try {
+                val currentSettings = settingsRepository.getCurrentSettings().getOrNull()
+                val token = currentSettings?.telegramBotToken ?: uiState.value.telegramBotToken.orEmpty()
+                val chatId = currentSettings?.telegramChatId ?: uiState.value.telegramChatId.orEmpty()
+                val result = testTelegramAlertUseCase(botToken = token, chatId = chatId)
+                result.fold(
+                    onSuccess = {
+                        telegramTransientState.value = telegramTransientState.value.copy(
+                            telegramTestErrorMessage = null,
+                        )
+                        feedbackState.value = SettingsFeedback.TEST_TELEGRAM_SENT
+                    },
+                    onFailure = { throwable ->
+                        telegramTransientState.value = telegramTransientState.value.copy(
+                            telegramTestErrorMessage = sanitizeTelegramError(
+                                throwable = throwable,
+                                botToken = token,
+                                fallback = DEFAULT_TEST_TELEGRAM_ERROR,
+                            ),
+                        )
+                        feedbackState.value = SettingsFeedback.TELEGRAM_TEST_FAILED
+                    },
+                )
+            } finally {
+                actionFlagsState.value = actionFlagsState.value.copy(isTestingTelegram = false)
             }
         }
     }
@@ -217,10 +327,10 @@ class SettingsViewModel(
     fun onAlarmToggled(enabled: Boolean) {
         viewModelScope.launch {
             val result = settingsRepository.setAlarmEnabled(enabled)
-            feedbackState.value = if (result.isSuccess) {
-                SettingsFeedback.NONE
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
-                SettingsFeedback.SAVE_FAILED
+                setSaveFailedFeedback()
             }
         }
     }
@@ -247,10 +357,13 @@ class SettingsViewModel(
                     notificationChannelManager.deletePreviousChannels(
                         currentVersion = newVersion,
                     )
+                    telegramTransientState.value = telegramTransientState.value.copy(
+                        telegramTestErrorMessage = null,
+                    )
                     feedbackState.value = SettingsFeedback.ALARM_SOUND_UPDATED
                 },
                 onFailure = {
-                    feedbackState.value = SettingsFeedback.SAVE_FAILED
+                    setSaveFailedFeedback()
                 },
             )
         }
@@ -262,6 +375,9 @@ class SettingsViewModel(
             actionFlagsState.value = actionFlagsState.value.copy(isTestingAlarm = true)
             try {
                 val result = testSecurityAlarmUseCase()
+                telegramTransientState.value = telegramTransientState.value.copy(
+                    telegramTestErrorMessage = null,
+                )
                 feedbackState.value = when {
                     result.isSuccess -> SettingsFeedback.TEST_ALARM_SENT
                     result.exceptionOrNull() is DataError.PermissionDenied ->
@@ -296,7 +412,7 @@ class SettingsViewModel(
                     refreshReadiness()
                     _effects.send(SettingsEffect.NavigateToOnboarding)
                 } else {
-                    feedbackState.value = SettingsFeedback.SAVE_FAILED
+                    setSaveFailedFeedback()
                 }
             } finally {
                 actionFlagsState.value = actionFlagsState.value.copy(isDeletingAll = false)
@@ -305,39 +421,82 @@ class SettingsViewModel(
     }
 
     fun refreshReadiness() {
-        val updated = readDeviceReadiness()
-        readinessState.value = updated
-        locationPermissionState.value = readLocationPermissionState()
+        val updated = readPermissionAndReadinessState()
+        permissionReadinessState.value = updated
         when (feedbackState.value) {
-            SettingsFeedback.ADMIN_DEACTIVATED -> if (updated.isDeviceAdminActive) {
-                feedbackState.value = SettingsFeedback.NONE
+            SettingsFeedback.ADMIN_DEACTIVATED -> if (updated.readiness.isDeviceAdminActive) {
+                clearFeedback()
             }
-            SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED -> if (updated.canPostNotifications) {
-                feedbackState.value = SettingsFeedback.NONE
+            SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED -> if (updated.readiness.canPostNotifications) {
+                clearFeedback()
             }
             else -> Unit
         }
     }
 
-    private fun readDeviceReadiness(): DeviceReadiness = DeviceReadiness(
-        isDeviceAdminSupported = deviceAdminController.isDeviceAdminSupported(),
-        isDeviceAdminActive = deviceAdminController.isDeviceAdminActive(),
-        isLockScreenSecure = deviceAdminController.isLockScreenSecure(),
-        canPostNotifications = notificationPermissionChecker.canPostNotifications(),
-    )
+    private fun clearFeedback() {
+        telegramTransientState.value = telegramTransientState.value.copy(telegramTestErrorMessage = null)
+        feedbackState.value = SettingsFeedback.NONE
+    }
 
-    private fun readLocationPermissionState(): LocationPermissionState = LocationPermissionState(
-        hasAnyLocationPermission = locationPermissionChecker.hasAnyLocationPermission(),
-        hasFineLocationPermission = locationPermissionChecker.hasFineLocationPermission(),
-    )
+    private fun setSaveFailedFeedback() {
+        telegramTransientState.value = telegramTransientState.value.copy(telegramTestErrorMessage = null)
+        feedbackState.value = SettingsFeedback.SAVE_FAILED
+    }
 
-    private data class LocationPermissionState(
+    private fun sanitizeTelegramError(
+        throwable: Throwable,
+        botToken: String,
+        fallback: String,
+    ): String {
+        val trimmedToken = botToken.trim()
+        val raw = throwable.message?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
+        return if (trimmedToken.isNotEmpty()) {
+            raw.replace(trimmedToken, "[REDACTED]")
+        } else {
+            raw
+        }
+    }
+
+    private fun readPermissionAndReadinessState(): PermissionAndReadinessState =
+        PermissionAndReadinessState(
+            readiness = DeviceReadiness(
+                isDeviceAdminSupported = deviceAdminController.isDeviceAdminSupported(),
+                isDeviceAdminActive = deviceAdminController.isDeviceAdminActive(),
+                isLockScreenSecure = deviceAdminController.isLockScreenSecure(),
+                canPostNotifications = notificationPermissionChecker.canPostNotifications(),
+            ),
+            hasAnyLocationPermission = locationPermissionChecker.hasAnyLocationPermission(),
+            hasFineLocationPermission = locationPermissionChecker.hasFineLocationPermission(),
+            hasCameraPermission = cameraPermissionChecker.hasCameraPermission(),
+            hasFrontCamera = cameraPermissionChecker.hasFrontCamera(),
+        )
+
+    private data class PermissionAndReadinessState(
+        val readiness: DeviceReadiness = DeviceReadiness(),
         val hasAnyLocationPermission: Boolean = false,
         val hasFineLocationPermission: Boolean = false,
+        val hasCameraPermission: Boolean = false,
+        val hasFrontCamera: Boolean = true,
+    )
+
+    private data class TelegramTransientState(
+        val detectedTelegramChatId: String? = null,
+        val telegramDetectError: String? = null,
+        val telegramTestErrorMessage: String? = null,
     )
 
     private data class ActionFlags(
         val isDeletingAll: Boolean = false,
         val isTestingAlarm: Boolean = false,
+        val isDetectingTelegramChatId: Boolean = false,
+        val isTestingTelegram: Boolean = false,
     )
+
+    private companion object {
+        const val DEFAULT_DETECT_CHAT_ID_ERROR =
+            "Kirim /start ke bot Telegram Anda terlebih dahulu."
+        const val DEFAULT_TEST_TELEGRAM_ERROR =
+            "Uji kirim Telegram gagal. Periksa token, Chat ID, dan koneksi internet."
+    }
 }

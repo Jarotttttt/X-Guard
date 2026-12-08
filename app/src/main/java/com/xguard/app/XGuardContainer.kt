@@ -327,11 +327,14 @@ class XGuardContainer(
                     settingsRepository = settingsRepository,
                     deleteAllDataUseCase = deleteAllDataUseCase,
                     testSecurityAlarmUseCase = testSecurityAlarmUseCase,
+                    detectTelegramChatIdUseCase = detectTelegramChatIdUseCase,
+                    testTelegramAlertUseCase = testTelegramAlertUseCase,
                     notificationChannelManager = notificationChannelManager,
                     retentionScheduler = retentionScheduler,
                     deviceAdminController = deviceAdminController,
                     notificationPermissionChecker = notificationPermissionChecker,
                     locationPermissionChecker = locationPermissionChecker,
+                    cameraPermissionChecker = cameraPermissionChecker,
                 )
             }
         }

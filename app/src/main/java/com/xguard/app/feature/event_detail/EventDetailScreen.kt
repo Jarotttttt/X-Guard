@@ -1,11 +1,14 @@
 package com.xguard.app.feature.event_detail
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,10 +38,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -53,11 +61,14 @@ import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -173,6 +184,7 @@ fun EventDetailScreen(
                         telegramConfigured = state.telegramConfigured,
                         telegramChatId = state.telegramChatId,
                         isSendingTelegram = state.isSendingTelegram,
+                        telegramFeedback = state.telegramFeedback,
                         isDeleting = state.isDeleting,
                         onOpenLocationInMaps = onOpenLocationInMaps,
                         onSendTelegramAlert = onSendTelegramAlert,
@@ -191,6 +203,7 @@ private fun EventDetailContent(
     telegramConfigured: Boolean,
     telegramChatId: String?,
     isSendingTelegram: Boolean,
+    telegramFeedback: EventDetailTelegramFeedback,
     isDeleting: Boolean,
     onOpenLocationInMaps: () -> Unit,
     onSendTelegramAlert: () -> Unit,
@@ -287,17 +300,11 @@ private fun EventDetailContent(
             telegramConfigured = telegramConfigured,
             telegramChatId = telegramChatId,
             isSendingTelegram = isSendingTelegram,
+            telegramFeedback = telegramFeedback,
             onSendTelegramAlert = onSendTelegramAlert,
         )
 
-        EventDetailSectionCard(
-            heading = stringResource(R.string.event_detail_photo_heading),
-        ) {
-            DetailRow(
-                label = stringResource(R.string.event_detail_photo_label),
-                value = photoStatusLabel(event.photoStatus),
-            )
-        }
+        PhotoEvidenceSectionCard(event = event)
 
         if (evidenceFiles.isNotEmpty()) {
             EventDetailSectionCard(
@@ -532,13 +539,80 @@ private fun LocationSectionCard(
 }
 
 @Composable
+private fun PhotoEvidenceSectionCard(event: IntrusionEvent) {
+    val photoPath = event.photoPath?.trim()?.takeIf { it.isNotEmpty() }
+    var photoLoadAttempted by remember(photoPath) { mutableStateOf(false) }
+    val photoBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = photoPath) {
+        photoLoadAttempted = false
+        value = if (photoPath == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                decodeSampledImageBitmap(
+                    filePath = photoPath,
+                    maxDimensionPx = MAX_PHOTO_PREVIEW_DIMENSION_PX,
+                )
+            }
+        }
+        photoLoadAttempted = true
+    }
+
+    EventDetailSectionCard(
+        heading = stringResource(R.string.event_detail_photo_heading),
+    ) {
+        val loadedBitmap = photoBitmap
+        when {
+            loadedBitmap != null -> {
+                Image(
+                    bitmap = loadedBitmap,
+                    contentDescription = stringResource(R.string.event_detail_photo_content_description),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(PHOTO_PREVIEW_ASPECT_RATIO)
+                        .clip(MaterialTheme.shapes.medium),
+                )
+                DetailRow(
+                    label = stringResource(R.string.event_detail_photo_label),
+                    value = stringResource(R.string.event_detail_photo_captured),
+                )
+            }
+            photoPath != null && !photoLoadAttempted -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            else -> {
+                DetailRow(
+                    label = stringResource(R.string.event_detail_photo_label),
+                    value = missingPhotoStatusLabel(
+                        status = event.photoStatus,
+                        hadPhotoPath = photoPath != null,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TelegramAlertSectionCard(
     event: IntrusionEvent,
     telegramConfigured: Boolean,
     telegramChatId: String?,
     isSendingTelegram: Boolean,
+    telegramFeedback: EventDetailTelegramFeedback,
     onSendTelegramAlert: () -> Unit,
 ) {
+    val statusColors = LocalXGuardStatusColors.current
+
     EventDetailSectionCard(
         heading = stringResource(R.string.event_detail_telegram_heading),
     ) {
@@ -554,6 +628,37 @@ private fun TelegramAlertSectionCard(
                 value = chatId,
             )
         }
+        when (telegramFeedback) {
+            EventDetailTelegramFeedback.SENT -> {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = statusColors.armedContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.event_detail_telegram_feedback_sent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.onArmed,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+            EventDetailTelegramFeedback.FAILED -> {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.event_detail_telegram_inline_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+            EventDetailTelegramFeedback.NONE -> Unit
+        }
         Button(
             onClick = onSendTelegramAlert,
             enabled = telegramConfigured && !isSendingTelegram,
@@ -561,6 +666,15 @@ private fun TelegramAlertSectionCard(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp),
         ) {
+            if (isSendingTelegram) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
             Text(text = stringResource(R.string.event_detail_telegram_action_send))
         }
     }
@@ -575,11 +689,18 @@ private fun alarmStatusLabel(status: AlarmStatus): String = when (status) {
 }
 
 @Composable
-private fun photoStatusLabel(status: PhotoStatus): String = when (status) {
+private fun missingPhotoStatusLabel(
+    status: PhotoStatus,
+    hadPhotoPath: Boolean,
+): String = when (status) {
     PhotoStatus.NOT_ENABLED -> stringResource(R.string.event_detail_photo_not_enabled)
     PhotoStatus.UNAVAILABLE -> stringResource(R.string.event_detail_photo_unavailable)
-    PhotoStatus.CAPTURED -> stringResource(R.string.event_detail_photo_captured)
     PhotoStatus.FAILED -> stringResource(R.string.event_detail_photo_failed)
+    PhotoStatus.CAPTURED -> if (hadPhotoPath) {
+        stringResource(R.string.event_detail_photo_missing_file)
+    } else {
+        stringResource(R.string.event_detail_photo_unavailable)
+    }
 }
 
 @Composable
@@ -605,6 +726,43 @@ private fun formatDateTime(millis: Long): String =
         .atZone(ZoneId.systemDefault())
         .format(DATE_TIME_FORMATTER)
 
+private fun decodeSampledImageBitmap(
+    filePath: String,
+    maxDimensionPx: Int,
+): ImageBitmap? {
+    val file = File(filePath)
+    if (!file.exists() || !file.isFile || file.length() <= 0L) {
+        return null
+    }
+    val boundsOptions = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
+    val rawWidth = boundsOptions.outWidth
+    val rawHeight = boundsOptions.outHeight
+    if (rawWidth <= 0 || rawHeight <= 0) {
+        return null
+    }
+    var inSampleSize = 1
+    while ((rawWidth / inSampleSize) > maxDimensionPx ||
+        (rawHeight / inSampleSize) > maxDimensionPx
+    ) {
+        inSampleSize *= 2
+    }
+    val decodeOptions = BitmapFactory.Options().apply {
+        this.inSampleSize = inSampleSize
+    }
+    return try {
+        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.asImageBitmap()
+    } catch (_: OutOfMemoryError) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+private const val MAX_PHOTO_PREVIEW_DIMENSION_PX = 1080
+private const val PHOTO_PREVIEW_ASPECT_RATIO = 4f / 3f
 private val INDONESIAN_LOCALE: Locale = Locale.forLanguageTag("id-ID")
 private val DATE_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", INDONESIAN_LOCALE)

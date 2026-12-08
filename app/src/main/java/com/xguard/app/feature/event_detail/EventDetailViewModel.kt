@@ -3,6 +3,7 @@ package com.xguard.app.feature.event_detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteEventUseCase
@@ -39,6 +40,7 @@ class EventDetailViewModel(
 
     private val deletingState = MutableStateFlow(false)
     private val sendingTelegramState = MutableStateFlow(false)
+    private val telegramFeedbackState = MutableStateFlow(EventDetailTelegramFeedback.NONE)
 
     private val _effects = Channel<EventDetailEffect>(Channel.BUFFERED)
     val effects: Flow<EventDetailEffect> = _effects.receiveAsFlow()
@@ -66,7 +68,8 @@ class EventDetailViewModel(
         settingsFlow,
         deletingState,
         sendingTelegramState,
-    ) { (event, files), settings, isDeleting, isSendingTelegram ->
+        telegramFeedbackState,
+    ) { (event, files), settings, isDeleting, isSendingTelegram, telegramFeedback ->
         val isTelegramConfigured = settings.telegramEnabled &&
             !settings.telegramBotToken.isNullOrBlank() &&
             !settings.telegramChatId.isNullOrBlank()
@@ -76,6 +79,7 @@ class EventDetailViewModel(
             telegramConfigured = isTelegramConfigured,
             telegramChatId = settings.telegramChatId,
             isSendingTelegram = isSendingTelegram,
+            telegramFeedback = telegramFeedback,
             isLoading = false,
             isDeleting = isDeleting,
             notFound = event == null,
@@ -90,6 +94,7 @@ class EventDetailViewModel(
                     telegramConfigured = false,
                     telegramChatId = null,
                     isSendingTelegram = sendingTelegramState.value,
+                    telegramFeedback = telegramFeedbackState.value,
                     isLoading = false,
                     isDeleting = deletingState.value,
                     notFound = true,
@@ -118,9 +123,20 @@ class EventDetailViewModel(
         if (sendingTelegramState.value) return
         viewModelScope.launch {
             sendingTelegramState.value = true
+            telegramFeedbackState.value = EventDetailTelegramFeedback.NONE
             try {
                 val result = sendTelegramAlertUseCase(eventId)
-                if (result.isFailure) {
+                if (result.isSuccess) {
+                    val latestStatus = intrusionRepository.observeEventById(eventId)
+                        .firstOrNull()
+                        ?.telegramStatus
+                    telegramFeedbackState.value = if (latestStatus == TelegramAlertStatus.SENT) {
+                        EventDetailTelegramFeedback.SENT
+                    } else {
+                        EventDetailTelegramFeedback.NONE
+                    }
+                } else {
+                    telegramFeedbackState.value = EventDetailTelegramFeedback.FAILED
                     _effects.send(EventDetailEffect.ShowTelegramError)
                 }
             } finally {

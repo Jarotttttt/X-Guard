@@ -441,7 +441,7 @@ class XGuardNavigationTest {
     }
 
     @Test
-    fun `Onboarding never requests location permissions across all four steps`() {
+    fun `Onboarding never requests location or camera permissions across all four steps`() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
 
         completeOnboardingFlow()
@@ -451,6 +451,7 @@ class XGuardNavigationTest {
             val requested = shadowOf(activity).lastRequestedPermission?.requestedPermissions?.toList().orEmpty()
             assertTrue(Manifest.permission.ACCESS_FINE_LOCATION !in requested)
             assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION !in requested)
+            assertTrue(Manifest.permission.CAMERA !in requested)
         }
     }
 
@@ -639,7 +640,7 @@ class XGuardNavigationTest {
         composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-100555")
         composeTestRule.onNodeWithText("Simpan").performClick()
 
-        composeTestRule.waitUntilTextDisplayed("Chat ID: -100555")
+        composeTestRule.waitUntilTextDisplayed("Bot terhubung • Chat ID: -100555")
         val savedSettings = runBlocking {
             app.container.settingsRepository.getCurrentSettings().getOrThrow()
         }
@@ -651,8 +652,81 @@ class XGuardNavigationTest {
         composeTestRule.onNodeWithText("5 percobaan autentikasi gagal", substring = true).performClick()
 
         composeTestRule.waitUntilTextDisplayed("Peringatan Telegram")
-        composeTestRule.onNodeWithText("Menunggu pengiriman").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Menunggu jaringan (otomatis)").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("-100555").performScrollTo().assertIsDisplayed()
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings camera toggle requests CAMERA permission and falls back to app details on permanent denial`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera Depan")
+
+        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).clearNextStartedActivities()
+            shadowOf(activity).denyPermissions(Manifest.permission.CAMERA)
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(Manifest.permission.CAMERA),
+                intArrayOf(PackageManager.PERMISSION_DENIED),
+            )
+
+            val detailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(detailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, detailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), detailsIntent.data)
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izinkan")
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val repeatDetailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(repeatDetailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, repeatDetailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), repeatDetailsIntent.data)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings camera toggle refreshes permission label when CAMERA permission is granted`() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_FRONT, true)
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera Depan")
+
+        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).grantPermissions(Manifest.permission.CAMERA)
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(Manifest.permission.CAMERA),
+                intArrayOf(PackageManager.PERMISSION_GRANTED),
+            )
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izin kamera diberikan")
+        composeTestRule.onNodeWithText("Izin kamera diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
     }
 
     private fun completeOnboardingFlow() {

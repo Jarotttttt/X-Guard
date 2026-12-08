@@ -332,6 +332,9 @@ fun XGuardNavHost(
                 val requestLocationPermission = rememberLocationPermissionLauncher(
                     onResult = viewModel::refreshReadiness,
                 )
+                val requestCameraPermission = rememberCameraPermissionLauncher(
+                    onResult = viewModel::refreshReadiness,
+                )
                 val launchRingtonePicker = rememberRingtonePickerLauncher(
                     pickerTitle = ringtonePickerTitle,
                     onSoundSelected = viewModel::onAlarmSoundSelected,
@@ -345,6 +348,8 @@ fun XGuardNavHost(
                                 requestNotificationPermission()
                             SettingsEffect.RequestLocationPermission ->
                                 requestLocationPermission()
+                            SettingsEffect.RequestCameraPermission ->
+                                requestCameraPermission()
                             SettingsEffect.OpenChannelSettings -> {
                                 val currentState = viewModel.uiState.value
                                 val channelId = container.notificationChannelManager.ensureChannel(
@@ -370,6 +375,8 @@ fun XGuardNavHost(
                     onRetentionDaysSelected = viewModel::onRetentionDaysSelected,
                     onLocationToggled = viewModel::onLocationToggled,
                     onRequestLocationPermission = viewModel::onRequestLocationPermission,
+                    onCameraToggled = viewModel::onCameraToggled,
+                    onRequestCameraPermission = viewModel::onRequestCameraPermission,
                     onAlarmToggled = viewModel::onAlarmToggled,
                     onSelectAlarmSound = viewModel::onSelectAlarmSound,
                     onTestAlarm = viewModel::onTestAlarm,
@@ -377,8 +384,11 @@ fun XGuardNavHost(
                     onRequestNotificationPermission = viewModel::onRequestNotificationPermission,
                     onTelegramToggled = viewModel::onTelegramToggled,
                     onTelegramConfigSaved = viewModel::onTelegramConfigSaved,
+                    onDetectTelegramChatId = viewModel::detectTelegramChatId,
+                    onTestTelegram = viewModel::onTestTelegram,
                     onDeleteAllConfirmed = viewModel::onDeleteAllConfirmed,
                     onRefreshReadiness = viewModel::refreshReadiness,
+                    onResetTelegramDialogState = viewModel::onTelegramDialogOpenedOrDismissed,
                     onOpenLockScreenSettings = { openSecuritySettings(context) },
                 )
             }
@@ -508,6 +518,51 @@ private fun shouldShowLocationRationale(activity: Activity?): Boolean =
             activity,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         )
+    )
+
+@Composable
+private fun rememberCameraPermissionLauncher(
+    onResult: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val latestOnResult by rememberUpdatedState(onResult)
+    var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        latestOnResult()
+        val granted = isGranted || hasCameraPermission(context)
+        if (!granted && !shouldShowCameraRationale(activity)) {
+            openAppDetailsSettings(context)
+        }
+    }
+    return {
+        if (!hasCameraPermission(context)) {
+            val shouldShowRationaleBefore = shouldShowCameraRationale(activity)
+            if (hasRequestedOnce && !shouldShowRationaleBefore) {
+                openAppDetailsSettings(context)
+            } else {
+                runCatching {
+                    launcher.launch(Manifest.permission.CAMERA)
+                }.onSuccess { hasRequestedOnce = true }
+            }
+        } else {
+            openAppDetailsSettings(context)
+        }
+    }
+}
+
+private fun hasCameraPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.CAMERA,
+    ) == PackageManager.PERMISSION_GRANTED
+
+private fun shouldShowCameraRationale(activity: Activity?): Boolean =
+    activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
+        activity,
+        Manifest.permission.CAMERA,
     )
 
 @Composable

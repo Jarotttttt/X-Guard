@@ -1,8 +1,11 @@
 package com.xguard.app.feature.event_detail
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,10 +17,12 @@ import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.XGuardTheme
+import java.io.FileOutputStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
@@ -27,6 +32,9 @@ class EventDetailScreenTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun `displays factual timestamp failed attempt count alarm status Break-in time and location telegram sections`() {
@@ -277,10 +285,227 @@ class EventDetailScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Menunggu pengiriman").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Menunggu jaringan (otomatis)").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("-100999").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Kirim Ulang ke Telegram").performScrollTo().performClick()
 
         assertTrue(sendClicked)
+    }
+
+    @Test
+    fun `displays decoded photo Image when photoPath points to valid JPEG file`() {
+        val photoFile = tempFolder.newFile("evidence_photo.jpg")
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        FileOutputStream(photoFile).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        }
+        val event = IntrusionEvent(
+            id = "evt-photo-ok",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = photoFile.absolutePath,
+            photoStatus = PhotoStatus.CAPTURED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(event = event),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onAllNodesWithContentDescription("Foto bukti kamera depan")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeTestRule.onNodeWithContentDescription("Foto bukti kamera depan")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Tersimpan secara lokal").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays factual photo status across NOT_ENABLED, UNAVAILABLE, FAILED, and missing file`() {
+        val notEnabledEvent = IntrusionEvent(
+            id = "evt-p-1",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = null,
+            photoStatus = PhotoStatus.NOT_ENABLED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(event = notEnabledEvent),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Fitur kamera tidak aktif saat kejadian")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays Kamera tidak tersedia atau dibatasi sistem when PhotoStatus is UNAVAILABLE`() {
+        val event = IntrusionEvent(
+            id = "evt-p-2",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = null,
+            photoStatus = PhotoStatus.UNAVAILABLE,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(event = event),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Kamera tidak tersedia atau dibatasi sistem")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays Pengambilan foto gagal when PhotoStatus is FAILED`() {
+        val event = IntrusionEvent(
+            id = "evt-p-3",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = null,
+            photoStatus = PhotoStatus.FAILED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(event = event),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Pengambilan foto gagal")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays missing file status when photoPath does not exist on disk`() {
+        val event = IntrusionEvent(
+            id = "evt-p-missing",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = "${tempFolder.root.absolutePath}/missing_photo.jpg",
+            photoStatus = PhotoStatus.CAPTURED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(event = event),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            composeTestRule.onNodeWithText("Berkas foto tidak lagi tersedia di penyimpanan lokal")
+                .let { node ->
+                    runCatching { node.assertExists() }.isSuccess
+                }
+        }
+        composeTestRule.onNodeWithText("Berkas foto tidak lagi tersedia di penyimpanan lokal")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays Terkirim ke Telegram and disables resend button when Telegram is not configured`() {
+        val event = IntrusionEvent(
+            id = "evt-tg-sent",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.SENT,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(
+                        event = event,
+                        telegramConfigured = false,
+                        telegramFeedback = EventDetailTelegramFeedback.SENT,
+                    ),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Terkirim ke Telegram").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Peringatan berhasil dikirim ke Telegram.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Kirim Ulang ke Telegram")
+            .performScrollTo()
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun `displays Gagal dikirim and inline failure feedback when resend fails`() {
+        val event = IntrusionEvent(
+            id = "evt-tg-failed",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.FAILED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                EventDetailScreen(
+                    state = EventDetailUiState(
+                        event = event,
+                        telegramConfigured = true,
+                        telegramChatId = "999",
+                        telegramFeedback = EventDetailTelegramFeedback.FAILED,
+                    ),
+                    onBack = {},
+                    onDeleteConfirmed = {},
+                    onOpenLocationInMaps = {},
+                    onSendTelegramAlert = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Gagal dikirim").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Pengiriman ulang ke Telegram gagal.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }
