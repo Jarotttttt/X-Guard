@@ -1117,12 +1117,12 @@ private fun PrivacySettingsSection(
 ) {
     SettingsSectionCard(title = stringResource(R.string.settings_section_privacy)) {
         Text(
-            text = stringResource(R.string.disclosure_local_first),
-            style = MaterialTheme.typography.bodyMedium,
+            text = stringResource(R.string.settings_reset_title),
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = stringResource(R.string.settings_storage_note),
+            text = stringResource(R.string.settings_reset_description),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

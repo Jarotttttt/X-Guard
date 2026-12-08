@@ -283,6 +283,8 @@
     <string name="settings_telegram_privacy_disclosure">Token dienkripsi lokal via Android Keystore.</string>
     <string name="settings_section_privacy">Privasi &amp; Data</string>
     <string name="settings_storage_note">Data tersimpan lokal di memori privat aplikasi.</string>
+    <string name="settings_reset_title">Reset Aplikasi</string>
+    <string name="settings_reset_description">Hapus permanen semua riwayat, foto bukti, pengaturan, bot Telegram, dan nonaktifkan Device Admin.</string>
     <string name="settings_action_delete_all">Reset</string>
     <string name="settings_delete_all_dialog_title">Reset Aplikasi?</string>
     <string name="settings_delete_all_dialog_body">Semua riwayat, foto, dan pengaturan akan dihapus, serta Device Admin dinonaktifkan.</string>
