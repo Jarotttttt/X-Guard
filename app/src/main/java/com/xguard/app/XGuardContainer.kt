@@ -31,6 +31,7 @@ import com.xguard.app.domain.usecase.HandleSucceededAuthUseCase
 import com.xguard.app.domain.usecase.ResolveProtectionStateUseCase
 import com.xguard.app.domain.usecase.RunRetentionCleanupUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
+import com.xguard.app.domain.usecase.UpdateEventEmailStatusUseCase
 import com.xguard.app.feature.dashboard.DashboardViewModel
 import com.xguard.app.feature.event_detail.EventDetailViewModel
 import com.xguard.app.feature.history.HistoryViewModel
@@ -40,6 +41,8 @@ import com.xguard.app.service.admin.AndroidDeviceAdminController
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.AndroidSecurityAlarmService
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.email.EmailComposerIntentFactory
+import com.xguard.app.service.email.EmailReportFormatter
 import com.xguard.app.service.location.AndroidLocationCaptureService
 import com.xguard.app.service.location.AndroidLocationPermissionChecker
 import com.xguard.app.service.location.LocationCaptureService
@@ -123,6 +126,14 @@ class XGuardContainer(
         )
     }
 
+    val emailReportFormatter: EmailReportFormatter by lazy {
+        EmailReportFormatter()
+    }
+
+    val emailComposerIntentFactory: EmailComposerIntentFactory by lazy {
+        EmailComposerIntentFactory()
+    }
+
     val resolveProtectionStateUseCase: ResolveProtectionStateUseCase by lazy {
         ResolveProtectionStateUseCase(
             adminController = deviceAdminController,
@@ -189,6 +200,10 @@ class XGuardContainer(
             intrusionRepository = intrusionRepository,
             clock = clock,
         )
+    }
+
+    val updateEventEmailStatusUseCase: UpdateEventEmailStatusUseCase by lazy {
+        UpdateEventEmailStatusUseCase(intrusionRepository = intrusionRepository)
     }
 
     val workerFactory: XGuardWorkerFactory by lazy {
