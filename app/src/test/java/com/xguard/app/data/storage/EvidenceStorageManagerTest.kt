@@ -114,4 +114,30 @@ class EvidenceStorageManagerTest {
         assertTrue(File(storageManager.evidenceDir, "photos").listFiles().orEmpty().isEmpty())
         assertTrue(File(storageManager.evidenceDir, "exports").listFiles().orEmpty().isEmpty())
     }
+
+    @Test
+    fun `photosDir points to evidence photos directory and createPhotoFile creates directory and returns expected path`() {
+        val expectedPhotosDir = File(storageManager.evidenceDir, "photos")
+        assertFalse(expectedPhotosDir.exists())
+        org.junit.Assert.assertEquals(expectedPhotosDir.absolutePath, storageManager.photosDir.absolutePath)
+
+        val photoFile = storageManager.createPhotoFile(eventId = "evt-123", timestamp = 1_765_100_000_000L)
+
+        assertTrue(storageManager.photosDir.isDirectory)
+        org.junit.Assert.assertEquals(
+            File(expectedPhotosDir, "event_evt-123_1765100000000.jpg").absolutePath,
+            photoFile.absolutePath,
+        )
+        assertFalse(photoFile.exists())
+    }
+
+    @Test
+    fun `createPhotoFile keeps generated file strictly inside photosDir even with traversal characters`() {
+        val photoFile = storageManager.createPhotoFile(eventId = "../evil/evt", timestamp = 9_999L)
+
+        assertTrue(storageManager.photosDir.isDirectory)
+        assertTrue(
+            photoFile.canonicalFile.toPath().startsWith(storageManager.photosDir.canonicalFile.toPath()),
+        )
+    }
 }

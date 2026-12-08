@@ -61,6 +61,9 @@ interface IntrusionEventDao {
     @Query("UPDATE intrusion_events SET emailStatus = :telegramStatus WHERE id = :id")
     suspend fun updateTelegramStatus(id: String, telegramStatus: String)
 
+    @Query("UPDATE intrusion_events SET photoPath = :photoPath, photoStatus = :photoStatus WHERE id = :id")
+    suspend fun updatePhoto(id: String, photoPath: String?, photoStatus: String)
+
     @Query(
         """
         UPDATE intrusion_events

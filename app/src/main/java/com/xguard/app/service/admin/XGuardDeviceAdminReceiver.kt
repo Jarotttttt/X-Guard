@@ -92,7 +92,7 @@ class XGuardDeviceAdminReceiver : DeviceAdminReceiver() {
     }
 
     private companion object {
-        const val FAILED_AUTH_TIMEOUT_MS = 8_000L
+        const val FAILED_AUTH_TIMEOUT_MS = 9_000L
         const val SUCCEEDED_AUTH_TIMEOUT_MS = 5_000L
         val authEventMutex = Mutex()
     }

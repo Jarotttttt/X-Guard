@@ -11,6 +11,7 @@ import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import java.io.IOException
@@ -77,6 +78,23 @@ class IntrusionRepositoryImpl(
     override suspend fun updateTelegramStatus(id: String, status: TelegramAlertStatus): Result<Unit> =
         runLocalOperation {
             intrusionEventDao.updateTelegramStatus(id = id, telegramStatus = status.name)
+        }
+
+    override suspend fun updatePhoto(
+        id: String,
+        photoPath: String?,
+        photoStatus: PhotoStatus,
+    ): Result<Unit> = runLocalOperation {
+        intrusionEventDao.updatePhoto(
+            id = id,
+            photoPath = photoPath,
+            photoStatus = photoStatus.name,
+        )
+    }
+
+    override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+        runLocalOperation {
+            evidenceFileDao.insertEvidenceFile(evidenceFile.toEntity())
         }
 
     override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =

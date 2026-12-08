@@ -237,6 +237,13 @@ class RetentionCleanupWorkerTest {
             id: String,
             status: TelegramAlertStatus,
         ): Result<Unit> = Result.success(Unit)
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

@@ -13,6 +13,7 @@ import com.xguard.app.data.local.entity.EvidenceFileEntity
 import com.xguard.app.data.local.entity.IntrusionEventEntity
 import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.TelegramAlertStatus
@@ -96,6 +97,8 @@ class IntrusionRepositoryImplTest {
             ) = Unit
 
             override suspend fun updateTelegramStatus(id: String, telegramStatus: String) = Unit
+
+            override suspend fun updatePhoto(id: String, photoPath: String?, photoStatus: String) = Unit
 
             override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long) = Unit
 
@@ -380,10 +383,22 @@ class IntrusionRepositoryImplTest {
             locationSource = "Fused Last Known",
         ).getOrThrow()
         repository.updateTelegramStatus("e1", TelegramAlertStatus.SENT).getOrThrow()
+        repository.updatePhoto(
+            id = "e1",
+            photoPath = "/tmp/evidence/photos/event_e1_5000.jpg",
+            photoStatus = PhotoStatus.CAPTURED,
+        ).getOrThrow()
         repository.markSessionEventsUnlocked(sinceTimestamp = 4_000L, unlockedAt = 6_000L).getOrThrow()
-        database.evidenceFileDao().insertEvidenceFile(
-            EvidenceFileEntity("f1", "e1", "photos/e1.jpg", "image/jpeg", 42L, 5_000L),
-        )
+        repository.insertEvidenceFile(
+            EvidenceFile(
+                id = "f1",
+                eventId = "e1",
+                filePath = "photos/e1.jpg",
+                mimeType = "image/jpeg",
+                fileSize = 42L,
+                createdAt = 5_000L,
+            ),
+        ).getOrThrow()
 
         repository.observeLatestEvent().test {
             val latest = awaitItem()
@@ -394,6 +409,8 @@ class IntrusionRepositoryImplTest {
             assertEquals(8.5f, latest?.locationAccuracy ?: 0f, 0.001f)
             assertEquals(5_100L, latest?.locationTimestamp)
             assertEquals("Fused Last Known", latest?.locationSource)
+            assertEquals("/tmp/evidence/photos/event_e1_5000.jpg", latest?.photoPath)
+            assertEquals(PhotoStatus.CAPTURED, latest?.photoStatus)
             assertEquals(TelegramAlertStatus.SENT, latest?.telegramStatus)
             assertEquals(6_000L, latest?.unlockedAfterTimestamp)
             cancelAndIgnoreRemainingEvents()
@@ -454,6 +471,52 @@ class IntrusionRepositoryImplTest {
             assertTrue(telegramResult.isFailure)
             assertTrue(telegramResult.exceptionOrNull() is DataError.Local)
             assertTrue(telegramResult.exceptionOrNull()?.cause is SecurityException)
+        }
+
+    @Test
+    fun `updatePhoto and insertEvidenceFile map SQLiteException and SecurityException to DataError Local`() =
+        runTest {
+            val realDao = database.intrusionEventDao()
+            val throwingEventDao = object : IntrusionEventDao by realDao {
+                override suspend fun updatePhoto(id: String, photoPath: String?, photoStatus: String) {
+                    throw SQLiteException("photo update failed")
+                }
+            }
+            val realEvidenceDao = database.evidenceFileDao()
+            val throwingEvidenceDao = object : com.xguard.app.data.local.dao.EvidenceFileDao by realEvidenceDao {
+                override suspend fun insertEvidenceFile(file: EvidenceFileEntity) {
+                    throw SecurityException("evidence insert denied")
+                }
+            }
+            val repository = IntrusionRepositoryImpl(
+                intrusionEventDao = throwingEventDao,
+                evidenceFileDao = throwingEvidenceDao,
+                storageManager = storageManager,
+                dispatchers = testDispatchers(testScheduler),
+            )
+
+            val photoResult = repository.updatePhoto(
+                id = "e1",
+                photoPath = "/tmp/p.jpg",
+                photoStatus = PhotoStatus.CAPTURED,
+            )
+            assertTrue(photoResult.isFailure)
+            assertTrue(photoResult.exceptionOrNull() is DataError.Local)
+            assertTrue(photoResult.exceptionOrNull()?.cause is SQLiteException)
+
+            val evidenceResult = repository.insertEvidenceFile(
+                EvidenceFile(
+                    id = "f-err",
+                    eventId = "e1",
+                    filePath = "/tmp/p.jpg",
+                    mimeType = "image/jpeg",
+                    fileSize = 10L,
+                    createdAt = 1_000L,
+                ),
+            )
+            assertTrue(evidenceResult.isFailure)
+            assertTrue(evidenceResult.exceptionOrNull() is DataError.Local)
+            assertTrue(evidenceResult.exceptionOrNull()?.cause is SecurityException)
         }
 
     private fun testDispatchers(scheduler: TestCoroutineScheduler): DispatchersProvider {

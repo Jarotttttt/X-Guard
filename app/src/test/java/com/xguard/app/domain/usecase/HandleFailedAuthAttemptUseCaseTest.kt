@@ -14,9 +14,13 @@ import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.camera.CameraCaptureResult
+import com.xguard.app.service.camera.CameraPermissionChecker
+import com.xguard.app.service.camera.FrontCameraCaptureService
 import com.xguard.app.service.location.LocationCaptureService
 import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.service.location.LocationSnapshot
+import com.xguard.app.worker.telegram.TelegramAlertEnqueuer
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -472,7 +476,7 @@ class HandleFailedAuthAttemptUseCaseTest {
                     securityAlarmService = FakeSecurityAlarmService(),
                     clock = FakeClock(1_000L),
                     idGenerator = { "evt-telegram-$index" },
-                    scheduleTelegramAlert = { scheduledIds.add(it) },
+                    telegramAlertEnqueuer = TelegramAlertEnqueuer { scheduledIds.add(it) },
                 )
 
                 val result = useCase()
@@ -816,6 +820,334 @@ class HandleFailedAuthAttemptUseCaseTest {
             assertTrue(rethrown)
         }
 
+    @Test
+    fun `bounds location capture timeout to 1500ms`() = runTest {
+        val intrusionRepo = FakeIntrusionRepository()
+        val alarmService = FakeSecurityAlarmService()
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    alarmEnabled = true,
+                    locationEnabled = true,
+                ),
+            ),
+            intrusionRepository = intrusionRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = alarmService,
+            locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+            locationCaptureService = FakeLocationCaptureService(
+                onCapture = {
+                    delay(1_600L)
+                    LocationSnapshot(-6.2, 106.8, 10f, 5_000L, LocationSnapshot.SOURCE_FUSED_LAST_KNOWN)
+                },
+            ),
+            clock = FakeClock(5_000L),
+            idGenerator = { "evt-loc-1500" },
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        assertEquals(LocationSnapshot.SOURCE_UNAVAILABLE, result.getOrNull()?.locationSource)
+        assertEquals(AlarmStatus.TRIGGERED, result.getOrNull()?.alarmStatus)
+    }
+
+    @Test
+    fun `does not invoke camera checker or capture service when cameraEnabled is false`() = runTest {
+        val cameraChecker = FakeCameraPermissionChecker(hasPermission = true, hasFrontCamera = true)
+        val cameraService = FakeFrontCameraCaptureService(
+            result = CameraCaptureResult.Captured("/tmp/ignored.jpg", 123L),
+        )
+        val intrusionRepo = FakeIntrusionRepository()
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    cameraEnabled = false,
+                ),
+            ),
+            intrusionRepository = intrusionRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(),
+            cameraPermissionChecker = cameraChecker,
+            frontCameraCaptureService = cameraService,
+            clock = FakeClock(2_000L),
+            idGenerator = { "evt-cam-disabled" },
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        val event = result.getOrNull()
+        assertEquals(PhotoStatus.NOT_ENABLED, event?.photoStatus)
+        assertNull(event?.photoPath)
+        assertEquals(0, cameraChecker.permissionChecks)
+        assertEquals(0, cameraChecker.frontCameraChecks)
+        assertEquals(0, cameraService.calls)
+        assertTrue(intrusionRepo.updatePhotoCalls.isEmpty())
+        assertTrue(intrusionRepo.insertedEvidenceFiles.isEmpty())
+    }
+
+    @Test
+    fun `executes full pipeline in exact order when location camera alarm and telegram are enabled`() =
+        runTest {
+            val operationLog = mutableListOf<String>()
+            val intrusionRepo = FakeIntrusionRepository(operationLog = operationLog)
+            val alarmService = FakeSecurityAlarmService(operationLog = operationLog)
+            val enqueuedAlerts = mutableListOf<String>()
+            val snapshot = LocationSnapshot(
+                latitude = -6.2088,
+                longitude = 106.8456,
+                accuracy = 12f,
+                timestamp = 8_900L,
+                source = LocationSnapshot.SOURCE_FUSED_LAST_KNOWN,
+            )
+            val cameraService = FakeFrontCameraCaptureService(
+                result = CameraCaptureResult.Captured(
+                    filePath = "/data/user/0/com.xguard.app/files/evidence/photos/event_evt-full_9000.jpg",
+                    fileSize = 4_096L,
+                    mimeType = "image/jpeg",
+                ),
+                operationLog = operationLog,
+            )
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = FakeSettingsRepository(
+                    initialSettings = SecuritySettings(
+                        protectionEnabled = true,
+                        attemptThreshold = 1,
+                        alarmEnabled = true,
+                        locationEnabled = true,
+                        cameraEnabled = true,
+                        telegramEnabled = true,
+                        telegramBotToken = "123:ABC",
+                        telegramChatId = "999",
+                    ),
+                    operationLog = operationLog,
+                ),
+                intrusionRepository = intrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 1),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                locationPermissionChecker = FakeLocationPermissionChecker(anyPermission = true),
+                locationCaptureService = FakeLocationCaptureService(snapshot = snapshot),
+                cameraPermissionChecker = FakeCameraPermissionChecker(hasPermission = true, hasFrontCamera = true),
+                frontCameraCaptureService = cameraService,
+                telegramAlertEnqueuer = TelegramAlertEnqueuer { eventId ->
+                    operationLog.add("enqueueTelegramAlert($eventId)")
+                    enqueuedAlerts.add(eventId)
+                },
+                clock = FakeClock(9_000L),
+                idGenerator = { "evt-full" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val event = result.getOrNull()
+            assertNotNull(event)
+            assertEquals(PhotoStatus.UNAVAILABLE, intrusionRepo.insertedEvents.single().photoStatus)
+            assertEquals(TelegramAlertStatus.PENDING, intrusionRepo.insertedEvents.single().telegramStatus)
+            assertEquals(
+                "/data/user/0/com.xguard.app/files/evidence/photos/event_evt-full_9000.jpg",
+                event?.photoPath,
+            )
+            assertEquals(PhotoStatus.CAPTURED, event?.photoStatus)
+            assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+            assertEquals(TelegramAlertStatus.PENDING, event?.telegramStatus)
+            assertEquals(listOf("evt-full"), enqueuedAlerts)
+
+            val evidenceFile = intrusionRepo.insertedEvidenceFiles.single()
+            assertTrue(evidenceFile.id.isNotBlank())
+            assertEquals("evt-full", evidenceFile.eventId)
+            assertEquals(
+                "/data/user/0/com.xguard.app/files/evidence/photos/event_evt-full_9000.jpg",
+                evidenceFile.filePath,
+            )
+            assertEquals("image/jpeg", evidenceFile.mimeType)
+            assertEquals(4_096L, evidenceFile.fileSize)
+            assertEquals(9_000L, evidenceFile.createdAt)
+
+            assertEquals(
+                listOf(
+                    "recordSessionFailedAttempt(1, 9000)",
+                    "insertEvent(evt-full, FAILED)",
+                    "updateLocation(evt-full, Fused Last Known)",
+                    "captureFrontPhoto(evt-full, 9000)",
+                    "insertEvidenceFile(evt-full, 4096)",
+                    "updatePhoto(evt-full, CAPTURED)",
+                    "triggerSecurityAlarm(evt-full, 1)",
+                    "updateAlarmStatus(evt-full, TRIGGERED)",
+                    "enqueueTelegramAlert(evt-full)",
+                ),
+                operationLog,
+            )
+        }
+
+    @Test
+    fun `updates photo UNAVAILABLE without invoking capture when camera permission or front lens missing and still alerts`() =
+        runTest {
+            val cases = listOf(
+                false to true,
+                true to false,
+            )
+            cases.forEachIndexed { idx, (hasPermission, hasFrontCamera) ->
+                val intrusionRepo = FakeIntrusionRepository()
+                val alarmService = FakeSecurityAlarmService()
+                val cameraService = FakeFrontCameraCaptureService(
+                    result = CameraCaptureResult.Captured("/tmp/should_not_run.jpg", 10L),
+                )
+                val enqueuedAlerts = mutableListOf<String>()
+                val useCase = HandleFailedAuthAttemptUseCase(
+                    settingsRepository = FakeSettingsRepository(
+                        initialSettings = SecuritySettings(
+                            protectionEnabled = true,
+                            attemptThreshold = 1,
+                            alarmEnabled = true,
+                            cameraEnabled = true,
+                            telegramEnabled = true,
+                            telegramBotToken = "123:ABC",
+                            telegramChatId = "999",
+                        ),
+                    ),
+                    intrusionRepository = intrusionRepo,
+                    adminController = FakeDeviceAdminController(failedAttempts = 1),
+                    notificationPermissionChecker = NotificationPermissionChecker { true },
+                    securityAlarmService = alarmService,
+                    cameraPermissionChecker = FakeCameraPermissionChecker(hasPermission, hasFrontCamera),
+                    frontCameraCaptureService = cameraService,
+                    telegramAlertEnqueuer = TelegramAlertEnqueuer { enqueuedAlerts.add(it) },
+                    clock = FakeClock(10_000L),
+                    idGenerator = { "evt-cam-precheck-$idx" },
+                )
+
+                val result = useCase()
+
+                assertTrue(result.isSuccess)
+                val event = result.getOrNull()
+                assertEquals(PhotoStatus.UNAVAILABLE, event?.photoStatus)
+                assertNull(event?.photoPath)
+                assertEquals(0, cameraService.calls)
+                assertTrue(intrusionRepo.insertedEvidenceFiles.isEmpty())
+                assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+                assertEquals(listOf("evt-cam-precheck-$idx"), enqueuedAlerts)
+            }
+        }
+
+    @Test
+    fun `maps camera service outcomes PermissionDenied Unavailable Failed Timeout and Exception while still alarming and alerting`() =
+        runTest {
+            data class CameraOutcomeCase(
+                val id: String,
+                val capture: suspend (String, Long) -> CameraCaptureResult,
+                val expectedPhotoStatus: PhotoStatus,
+            )
+            val cases = listOf(
+                CameraOutcomeCase(
+                    id = "evt-cam-denied",
+                    capture = { _, _ -> CameraCaptureResult.PermissionDenied },
+                    expectedPhotoStatus = PhotoStatus.UNAVAILABLE,
+                ),
+                CameraOutcomeCase(
+                    id = "evt-cam-unavail",
+                    capture = { _, _ -> CameraCaptureResult.Unavailable("Kamera sedang dipakai") },
+                    expectedPhotoStatus = PhotoStatus.UNAVAILABLE,
+                ),
+                CameraOutcomeCase(
+                    id = "evt-cam-failed",
+                    capture = { _, _ -> CameraCaptureResult.Failed("Error") },
+                    expectedPhotoStatus = PhotoStatus.FAILED,
+                ),
+                CameraOutcomeCase(
+                    id = "evt-cam-timeout",
+                    capture = { _, _ ->
+                        delay(4_500L)
+                        CameraCaptureResult.Captured("/tmp/late.jpg", 10L)
+                    },
+                    expectedPhotoStatus = PhotoStatus.FAILED,
+                ),
+                CameraOutcomeCase(
+                    id = "evt-cam-throws",
+                    capture = { _, _ -> throw IllegalStateException("CameraX crashed") },
+                    expectedPhotoStatus = PhotoStatus.FAILED,
+                ),
+            )
+
+            cases.forEach { testCase ->
+                val intrusionRepo = FakeIntrusionRepository()
+                val alarmService = FakeSecurityAlarmService()
+                val enqueuedAlerts = mutableListOf<String>()
+                val useCase = HandleFailedAuthAttemptUseCase(
+                    settingsRepository = FakeSettingsRepository(
+                        initialSettings = SecuritySettings(
+                            protectionEnabled = true,
+                            attemptThreshold = 1,
+                            alarmEnabled = true,
+                            cameraEnabled = true,
+                            telegramEnabled = true,
+                            telegramBotToken = "123:ABC",
+                            telegramChatId = "999",
+                        ),
+                    ),
+                    intrusionRepository = intrusionRepo,
+                    adminController = FakeDeviceAdminController(failedAttempts = 1),
+                    notificationPermissionChecker = NotificationPermissionChecker { true },
+                    securityAlarmService = alarmService,
+                    cameraPermissionChecker = FakeCameraPermissionChecker(hasPermission = true, hasFrontCamera = true),
+                    frontCameraCaptureService = FakeFrontCameraCaptureService(onCapture = testCase.capture),
+                    telegramAlertEnqueuer = TelegramAlertEnqueuer { enqueuedAlerts.add(it) },
+                    clock = FakeClock(11_000L),
+                    idGenerator = { testCase.id },
+                )
+
+                val result = useCase()
+
+                assertTrue(result.isSuccess)
+                val event = result.getOrNull()
+                assertEquals(testCase.expectedPhotoStatus, event?.photoStatus)
+                assertNull(event?.photoPath)
+                assertEquals(testCase.expectedPhotoStatus, intrusionRepo.storedEvents[testCase.id]?.photoStatus)
+                assertTrue(intrusionRepo.insertedEvidenceFiles.isEmpty())
+                assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+                assertEquals(listOf(testCase.id), enqueuedAlerts)
+            }
+        }
+
+    @Test
+    fun `rethrows CancellationException from frontCameraCaptureService`() = runTest {
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    alarmEnabled = false,
+                    cameraEnabled = true,
+                ),
+            ),
+            intrusionRepository = FakeIntrusionRepository(),
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(),
+            cameraPermissionChecker = FakeCameraPermissionChecker(hasPermission = true, hasFrontCamera = true),
+            frontCameraCaptureService = FakeFrontCameraCaptureService(
+                onCapture = { _, _ -> throw CancellationException("camera cancelled") },
+            ),
+            clock = FakeClock(12_000L),
+        )
+
+        var rethrown = false
+        try {
+            useCase()
+        } catch (_: CancellationException) {
+            rethrown = true
+        }
+        assertTrue(rethrown)
+    }
+
     private class FakeClock(var now: Long) : Clock {
         override fun nowMillis(): Long = now
     }
@@ -870,6 +1202,8 @@ class HandleFailedAuthAttemptUseCaseTest {
         val insertedEvents = mutableListOf<IntrusionEvent>()
         val updateStatusCalls = mutableListOf<Pair<String, AlarmStatus>>()
         val updateLocationCalls = mutableListOf<String>()
+        val updatePhotoCalls = mutableListOf<Triple<String, String?, PhotoStatus>>()
+        val insertedEvidenceFiles = mutableListOf<EvidenceFile>()
         val storedEvents = linkedMapOf<String, IntrusionEvent>()
 
         override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEvent>> =
@@ -931,6 +1265,26 @@ class HandleFailedAuthAttemptUseCaseTest {
             if (existing != null) {
                 storedEvents[id] = existing.copy(telegramStatus = status)
             }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> {
+            operationLog?.add("updatePhoto($id, $photoStatus)")
+            updatePhotoCalls.add(Triple(id, photoPath, photoStatus))
+            val existing = storedEvents[id]
+            if (existing != null) {
+                storedEvents[id] = existing.copy(photoPath = photoPath, photoStatus = photoStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> {
+            operationLog?.add("insertEvidenceFile(${evidenceFile.eventId}, ${evidenceFile.fileSize})")
+            insertedEvidenceFiles.add(evidenceFile)
             return Result.success(Unit)
         }
 
@@ -1008,6 +1362,38 @@ class HandleFailedAuthAttemptUseCaseTest {
         override suspend fun getLastKnownLocation(): LocationSnapshot? {
             calls++
             return onCapture?.invoke() ?: snapshot
+        }
+    }
+
+    private class FakeCameraPermissionChecker(
+        private val hasPermission: Boolean,
+        private val hasFrontCamera: Boolean,
+    ) : CameraPermissionChecker {
+        var permissionChecks = 0
+        var frontCameraChecks = 0
+
+        override fun hasCameraPermission(): Boolean {
+            permissionChecks++
+            return hasPermission
+        }
+
+        override fun hasFrontCamera(): Boolean {
+            frontCameraChecks++
+            return hasFrontCamera
+        }
+    }
+
+    private class FakeFrontCameraCaptureService(
+        private val result: CameraCaptureResult = CameraCaptureResult.Unavailable("No camera"),
+        private val onCapture: (suspend (String, Long) -> CameraCaptureResult)? = null,
+        private val operationLog: MutableList<String>? = null,
+    ) : FrontCameraCaptureService {
+        var calls = 0
+
+        override suspend fun captureFrontPhoto(eventId: String, timestamp: Long): CameraCaptureResult {
+            calls++
+            operationLog?.add("captureFrontPhoto($eventId, $timestamp)")
+            return onCapture?.invoke(eventId, timestamp) ?: result
         }
     }
 }
