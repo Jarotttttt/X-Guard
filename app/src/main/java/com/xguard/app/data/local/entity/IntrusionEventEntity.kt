@@ -1,12 +1,13 @@
 package com.xguard.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 
 @Entity(
     tableName = "intrusion_events",
@@ -26,6 +27,8 @@ data class IntrusionEventEntity(
     val photoPath: String? = null,
     val photoStatus: String,
     val alarmStatus: String,
+    // Keep Room v1 SQLite column name "emailStatus" to preserve schema compatibility on existing installs.
+    @ColumnInfo(name = "emailStatus")
     val emailStatus: String,
 )
 
@@ -42,7 +45,7 @@ fun IntrusionEventEntity.toDomain(): IntrusionEvent = IntrusionEvent(
     photoPath = photoPath,
     photoStatus = photoStatus.toEnumOrDefault(PhotoStatus.NOT_ENABLED),
     alarmStatus = alarmStatus.toEnumOrDefault(AlarmStatus.FAILED),
-    emailStatus = emailStatus.toEnumOrDefault(EmailStatus.NOT_CONFIGURED),
+    telegramStatus = emailStatus.toEnumOrDefault(TelegramAlertStatus.NOT_CONFIGURED),
 )
 
 fun IntrusionEvent.toEntity(): IntrusionEventEntity = IntrusionEventEntity(
@@ -58,7 +61,7 @@ fun IntrusionEvent.toEntity(): IntrusionEventEntity = IntrusionEventEntity(
     photoPath = photoPath,
     photoStatus = photoStatus.name,
     alarmStatus = alarmStatus.name,
-    emailStatus = emailStatus.name,
+    emailStatus = telegramStatus.name,
 )
 
 private inline fun <reified T : Enum<T>> String.toEnumOrDefault(default: T): T =

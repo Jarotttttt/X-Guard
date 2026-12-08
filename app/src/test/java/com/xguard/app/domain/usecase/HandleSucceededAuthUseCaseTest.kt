@@ -174,8 +174,10 @@ class HandleSucceededAuthUseCaseTest {
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
         override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> =
+            Result.success(Unit)
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> =
             Result.success(Unit)
 
@@ -216,9 +218,9 @@ class HandleSucceededAuthUseCaseTest {
             locationTimestamp: Long?,
             locationSource: String?,
         ): Result<Unit> = Result.success(Unit)
-        override suspend fun updateEmailStatus(
+        override suspend fun updateTelegramStatus(
             id: String,
-            emailStatus: com.xguard.app.domain.model.EmailStatus,
+            status: com.xguard.app.domain.model.TelegramAlertStatus,
         ): Result<Unit> = Result.success(Unit)
 
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> {

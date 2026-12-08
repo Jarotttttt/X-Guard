@@ -19,6 +19,7 @@ import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteAllDataUseCase
@@ -457,34 +458,41 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `onEmailToggled and onEmailRecipientSaved persist valid email clear blank and reject invalid`() =
+    fun `onCameraToggled onTelegramToggled and onTelegramConfigSaved persist updates and clear blank config`() =
         runTest(mainRule.dispatcher) {
             val settingsRepo = FakeSettingsRepository(
-                SecuritySettings(onboardingCompleted = true, emailEnabled = false, emailRecipient = null),
+                SecuritySettings(
+                    onboardingCompleted = true,
+                    cameraEnabled = false,
+                    telegramEnabled = false,
+                    telegramBotToken = null,
+                    telegramChatId = null,
+                ),
             )
             val viewModel = createViewModel(settingsRepository = settingsRepo)
 
             viewModel.uiState.test {
                 advanceUntilIdle()
 
-                viewModel.onEmailToggled(true)
+                viewModel.onCameraToggled(true)
+                viewModel.onTelegramToggled(true)
                 advanceUntilIdle()
-                assertTrue(expectMostRecentItem().emailEnabled)
+                val toggled = expectMostRecentItem()
+                assertTrue(toggled.cameraEnabled)
+                assertTrue(toggled.telegramEnabled)
 
-                viewModel.onEmailRecipientSaved("  owner@example.com  ")
+                viewModel.onTelegramConfigSaved("  123:BOT_TOKEN  ", "  -100999  ")
                 advanceUntilIdle()
-                val withRecipient = expectMostRecentItem()
-                assertEquals("owner@example.com", withRecipient.emailRecipient)
-                assertEquals(SettingsFeedback.NONE, withRecipient.feedback)
+                val configured = expectMostRecentItem()
+                assertEquals("123:BOT_TOKEN", configured.telegramBotToken)
+                assertEquals("-100999", configured.telegramChatId)
+                assertEquals(SettingsFeedback.NONE, configured.feedback)
 
-                viewModel.onEmailRecipientSaved("invalid-email")
-                advanceUntilIdle()
-                assertEquals("owner@example.com", settingsRepo.current.emailRecipient)
-
-                viewModel.onEmailRecipientSaved("   ")
+                viewModel.onTelegramConfigSaved("   ", "   ")
                 advanceUntilIdle()
                 val cleared = expectMostRecentItem()
-                assertNull(cleared.emailRecipient)
+                assertNull(cleared.telegramBotToken)
+                assertNull(cleared.telegramChatId)
                 assertEquals(SettingsFeedback.NONE, cleared.feedback)
 
                 cancelAndIgnoreRemainingEvents()
@@ -602,16 +610,26 @@ class SettingsViewModelTest {
             return Result.success(Unit)
         }
 
-        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> {
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> {
             if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
-            current = current.copy(emailEnabled = enabled)
+            current = current.copy(cameraEnabled = enabled)
             flow.value = current
             return Result.success(Unit)
         }
 
-        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> {
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> {
             if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
-            current = current.copy(emailRecipient = recipient?.trim()?.takeIf { it.isNotEmpty() })
+            current = current.copy(telegramEnabled = enabled)
+            flow.value = current
+            return Result.success(Unit)
+        }
+
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
+            current = current.copy(
+                telegramBotToken = botToken?.trim()?.takeIf { it.isNotEmpty() },
+                telegramChatId = chatId?.trim()?.takeIf { it.isNotEmpty() },
+            )
             flow.value = current
             return Result.success(Unit)
         }
@@ -652,9 +670,9 @@ class SettingsViewModelTest {
             locationTimestamp: Long?,
             locationSource: String?,
         ): Result<Unit> = Result.success(Unit)
-        override suspend fun updateEmailStatus(
+        override suspend fun updateTelegramStatus(
             id: String,
-            emailStatus: com.xguard.app.domain.model.EmailStatus,
+            status: TelegramAlertStatus,
         ): Result<Unit> = Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)

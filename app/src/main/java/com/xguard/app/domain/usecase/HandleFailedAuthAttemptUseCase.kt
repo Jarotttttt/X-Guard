@@ -4,9 +4,9 @@ import com.xguard.app.core.common.Clock
 import com.xguard.app.core.common.suspendRunCatching
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
@@ -28,6 +28,7 @@ class HandleFailedAuthAttemptUseCase(
     private val locationPermissionChecker: LocationPermissionChecker = DefaultDisabledLocationPermissionChecker,
     private val locationCaptureService: LocationCaptureService = DefaultNoOpLocationCaptureService,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val scheduleTelegramAlert: (String) -> Unit = {},
 ) {
     suspend operator fun invoke(): Result<IntrusionEvent?> = suspendRunCatching {
         val settings = settingsRepository.getCurrentSettings().getOrThrow()
@@ -59,11 +60,14 @@ class HandleFailedAuthAttemptUseCase(
             !canPostNotifications -> AlarmStatus.PERMISSION_DENIED
             else -> AlarmStatus.FAILED
         }
-        val initialEmailStatus =
-            if (settings.emailEnabled && !settings.emailRecipient.isNullOrBlank()) {
-                EmailStatus.PENDING
+        val initialTelegramStatus =
+            if (settings.telegramEnabled &&
+                !settings.telegramBotToken.isNullOrBlank() &&
+                !settings.telegramChatId.isNullOrBlank()
+            ) {
+                TelegramAlertStatus.PENDING
             } else {
-                EmailStatus.NOT_CONFIGURED
+                TelegramAlertStatus.NOT_CONFIGURED
             }
 
         var event = IntrusionEvent(
@@ -79,7 +83,7 @@ class HandleFailedAuthAttemptUseCase(
             photoPath = null,
             photoStatus = PhotoStatus.NOT_ENABLED,
             alarmStatus = initialAlarmStatus,
-            emailStatus = initialEmailStatus,
+            telegramStatus = initialTelegramStatus,
         )
 
         // Write-first: persist event before attempting alarm delivery or location capture so evidence is never lost.
@@ -107,6 +111,16 @@ class HandleFailedAuthAttemptUseCase(
 
         if (settings.locationEnabled) {
             event = captureAndUpdateLocation(event)
+        }
+
+        if (initialTelegramStatus == TelegramAlertStatus.PENDING) {
+            try {
+                scheduleTelegramAlert(event.id)
+            } catch (cancellationException: CancellationException) {
+                throw cancellationException
+            } catch (_: Throwable) {
+                // Local intrusion event is already persisted; worker delivery failure does not drop evidence.
+            }
         }
 
         event

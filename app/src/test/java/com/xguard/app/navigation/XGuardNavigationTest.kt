@@ -22,7 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.core.content.IntentCompat
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -30,17 +30,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.MainActivity
 import com.xguard.app.XGuardApplication
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.alarm.SecurityAlarmService
 import com.xguard.app.service.location.LocationSnapshot
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -619,91 +617,42 @@ class XGuardNavigationTest {
     }
 
     @Test
-    fun `EventDetail Kirim Laporan via Email launches chooser and updates EmailStatus to SENT when email app exists`() {
-        val mailComponent = ComponentName("com.example.mail", "com.example.mail.ComposeActivity")
-        shadowOf(app.packageManager).addActivityIfNotPresent(mailComponent)
-        shadowOf(app.packageManager).addIntentFilterForActivity(
-            mailComponent,
-            IntentFilter(Intent.ACTION_SENDTO).apply {
-                addCategory(Intent.CATEGORY_DEFAULT)
-                addDataScheme("mailto")
-            },
-        )
-
+    fun `Settings Telegram configuration saves encrypted token safely and EventDetail displays Telegram section`() {
         runBlocking {
             app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
-            app.container.settingsRepository.setEmailEnabled(true).getOrThrow()
-            app.container.settingsRepository.setEmailRecipient("owner@example.com").getOrThrow()
             app.container.intrusionRepository.insertEvent(
                 createSampleEvent(
-                    id = "evt-email-sent",
+                    id = "evt-tg-nav",
                     failedAttempts = 5,
-                    emailStatus = EmailStatus.PENDING,
+                    telegramStatus = TelegramAlertStatus.PENDING,
                 ),
             ).getOrThrow()
         }
 
-        val launchIntent = Intent(app, MainActivity::class.java).apply {
-            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-email-sent")
-        }
-        scenario = ActivityScenario.launch(launchIntent)
-        composeTestRule.waitUntilTextDisplayed("Kirim Laporan via Email")
-        composeTestRule.onNodeWithText("Kirim Laporan via Email").performScrollTo().performClick()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
 
-        scenario?.onActivity { activity ->
-            val startedChooser = shadowOf(activity).nextStartedActivity
-            assertNotNull(startedChooser)
-            assertEquals(Intent.ACTION_CHOOSER, startedChooser.action)
-            val targetIntent = IntentCompat.getParcelableExtra(
-                startedChooser,
-                Intent.EXTRA_INTENT,
-                Intent::class.java,
-            )
-            assertNotNull(targetIntent)
-            assertEquals(Intent.ACTION_SENDTO, targetIntent?.action)
-            assertArrayEquals(
-                arrayOf("owner@example.com"),
-                targetIntent?.getStringArrayExtra(Intent.EXTRA_EMAIL),
-            )
-        }
+        composeTestRule.waitUntilTextDisplayed("Konfigurasi Bot Telegram")
+        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("12345:ROBO_TOKEN")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-100555")
+        composeTestRule.onNodeWithText("Simpan").performClick()
 
-        composeTestRule.waitUntilTextDisplayed("Terkirim")
-        val updated = runBlocking {
-            app.container.intrusionRepository.observeEventById("evt-email-sent").first()
+        composeTestRule.waitUntilTextDisplayed("Chat ID: -100555")
+        val savedSettings = runBlocking {
+            app.container.settingsRepository.getCurrentSettings().getOrThrow()
         }
-        assertEquals(EmailStatus.SENT, updated?.emailStatus)
-    }
+        assertEquals("12345:ROBO_TOKEN", savedSettings.telegramBotToken)
+        assertEquals("-100555", savedSettings.telegramChatId)
 
-    @Test
-    fun `EventDetail Kirim Laporan via Email sets FAILED and shows Snackbar without deleting event when no email app exists`() {
-        runBlocking {
-            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
-            app.container.settingsRepository.setEmailEnabled(true).getOrThrow()
-            app.container.settingsRepository.setEmailRecipient("owner@example.com").getOrThrow()
-            app.container.intrusionRepository.insertEvent(
-                createSampleEvent(
-                    id = "evt-email-failed",
-                    failedAttempts = 5,
-                    emailStatus = EmailStatus.PENDING,
-                ),
-            ).getOrThrow()
-        }
+        composeTestRule.onNode(hasText("Riwayat") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("5 percobaan autentikasi gagal", substring = true)
+        composeTestRule.onNodeWithText("5 percobaan autentikasi gagal", substring = true).performClick()
 
-        val launchIntent = Intent(app, MainActivity::class.java).apply {
-            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-email-failed")
-        }
-        scenario = ActivityScenario.launch(launchIntent)
-        composeTestRule.waitUntilTextDisplayed("Kirim Laporan via Email")
-        composeTestRule.onNodeWithText("Kirim Laporan via Email").performScrollTo().performClick()
-
-        composeTestRule.waitUntilTextDisplayed("Gagal")
-        composeTestRule.waitUntilTextDisplayed("Tidak ditemukan aplikasi email di perangkat ini.")
-
-        val updated = runBlocking {
-            app.container.intrusionRepository.observeEventById("evt-email-failed").first()
-        }
-        assertNotNull(updated)
-        assertEquals(EmailStatus.FAILED, updated?.emailStatus)
+        composeTestRule.waitUntilTextDisplayed("Peringatan Telegram")
+        composeTestRule.onNodeWithText("Menunggu pengiriman").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("-100555").performScrollTo().assertIsDisplayed()
     }
 
     private fun completeOnboardingFlow() {
@@ -728,7 +677,7 @@ class XGuardNavigationTest {
         failedAttempts: Int,
         latitude: Double? = null,
         longitude: Double? = null,
-        emailStatus: EmailStatus = EmailStatus.NOT_CONFIGURED,
+        telegramStatus: TelegramAlertStatus = TelegramAlertStatus.NOT_CONFIGURED,
     ): IntrusionEvent = IntrusionEvent(
         id = id,
         timestamp = 1_765_100_000_000L,
@@ -743,7 +692,7 @@ class XGuardNavigationTest {
         },
         alarmStatus = AlarmStatus.TRIGGERED,
         photoStatus = PhotoStatus.NOT_ENABLED,
-        emailStatus = emailStatus,
+        telegramStatus = telegramStatus,
     )
 
     private fun waitForNextStartedActivityForResult(

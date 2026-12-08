@@ -38,8 +38,10 @@ class SecuritySettingsTest {
         assertNull(settings.sessionStartedAt)
         assertNull(settings.lastAuthSuccessAt)
         assertFalse(settings.locationEnabled)
-        assertFalse(settings.emailEnabled)
-        assertNull(settings.emailRecipient)
+        assertFalse(settings.cameraEnabled)
+        assertFalse(settings.telegramEnabled)
+        assertNull(settings.telegramBotToken)
+        assertNull(settings.telegramChatId)
         assertEquals("", SecuritySettings.SILENT_SOUND_URI)
     }
 }

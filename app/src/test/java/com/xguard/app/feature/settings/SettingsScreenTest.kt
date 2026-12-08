@@ -60,8 +60,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = { refreshCount++ },
                 )
@@ -107,8 +107,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -151,8 +151,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -189,8 +189,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = { deleteAllCalled = true },
                     onRefreshReadiness = {},
                 )
@@ -240,8 +240,8 @@ class SettingsScreenTest {
                     onTestAlarm = { testAlarmClicked = true },
                     onOpenChannelSettings = { channelSettingsClicked = true },
                     onRequestNotificationPermission = { requestPermissionClicked = true },
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -342,8 +342,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -380,8 +380,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -419,8 +419,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -455,8 +455,8 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = {},
-                    onEmailRecipientSaved = {},
+                    onTelegramToggled = {},
+                    onTelegramConfigSaved = { _, _ -> },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -469,16 +469,17 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `email settings display toggle, Belum diatur, privacy disclosure, and validating recipient dialog`() {
-        var emailToggled: Boolean? = null
-        val savedRecipients = mutableListOf<String?>()
+    fun `telegram settings display toggle, Belum diatur, privacy disclosure, and config dialog`() {
+        var telegramToggled: Boolean? = null
+        val savedConfigs = mutableListOf<Pair<String?, String?>>()
 
         composeTestRule.setContent {
             XGuardTheme {
                 SettingsScreen(
                     state = SettingsUiState(
-                        emailEnabled = false,
-                        emailRecipient = null,
+                        telegramEnabled = false,
+                        telegramBotToken = null,
+                        telegramChatId = null,
                     ),
                     onProtectionToggled = {},
                     onThresholdChanged = {},
@@ -492,38 +493,34 @@ class SettingsScreenTest {
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
-                    onEmailToggled = { emailToggled = it },
-                    onEmailRecipientSaved = { savedRecipients.add(it) },
+                    onTelegramToggled = { telegramToggled = it },
+                    onTelegramConfigSaved = { token, chatId -> savedConfigs.add(token to chatId) },
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
             }
         }
 
-        composeTestRule.onNodeWithText("Aktifkan Laporan Email").performScrollTo().performClick()
-        assertEquals(true, emailToggled)
+        composeTestRule.onNodeWithText("Aktifkan Peringatan Telegram").performScrollTo().performClick()
+        assertEquals(true, telegramToggled)
 
         composeTestRule.onNodeWithText(
-            "X-Guard menggunakan aplikasi email perangkat (Email Composer) agar Anda dapat memeriksa data sebelum dikirim. Kata sandi email tidak pernah diminta atau disimpan.",
+            "Token bot disimpan terenkripsi menggunakan Android Keystore dan hanya dikirim ke api.telegram.org saat peringatan aktif.",
         ).performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Belum diatur").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Email Penerima").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
 
         composeTestRule.onNodeWithText("Simpan").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("bukan-email")
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("123:BOT_SECRET")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("-10012345")
         composeTestRule.onNodeWithText("Simpan").performClick()
+        assertEquals(listOf("123:BOT_SECRET" to "-10012345"), savedConfigs)
 
-        composeTestRule.onNodeWithText("Alamat email tidak valid", substring = true).assertIsDisplayed()
-        assertTrue(savedRecipients.isEmpty())
-
-        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("owner@example.com")
+        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("   ")
+        composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("   ")
         composeTestRule.onNodeWithText("Simpan").performClick()
-        assertEquals(listOf("owner@example.com"), savedRecipients)
-
-        composeTestRule.onNodeWithText("Email Penerima").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("   ")
-        composeTestRule.onNodeWithText("Simpan").performClick()
-        assertEquals(listOf("owner@example.com", null), savedRecipients)
+        assertEquals(listOf("123:BOT_SECRET" to "-10012345", null to null), savedConfigs)
     }
 }

@@ -5,11 +5,11 @@ import com.xguard.app.core.common.Clock
 import com.xguard.app.core.common.DataError
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
@@ -148,7 +148,7 @@ class HandleFailedAuthAttemptUseCaseTest {
             assertNull(returnedEvent?.photoPath)
             assertEquals(PhotoStatus.NOT_ENABLED, returnedEvent?.photoStatus)
             assertEquals(AlarmStatus.TRIGGERED, returnedEvent?.alarmStatus)
-            assertEquals(EmailStatus.NOT_CONFIGURED, returnedEvent?.emailStatus)
+            assertEquals(TelegramAlertStatus.NOT_CONFIGURED, returnedEvent?.telegramStatus)
 
             assertEquals(
                 listOf(
@@ -434,25 +434,36 @@ class HandleFailedAuthAttemptUseCaseTest {
     }
 
     @Test
-    fun `sets initial emailStatus to PENDING only when emailEnabled and emailRecipient is non-blank`() =
+    fun `sets initial telegramStatus to PENDING and schedules alert only when telegramEnabled and credentials are non-blank`() =
         runTest {
+            data class Scenario(
+                val enabled: Boolean,
+                val token: String?,
+                val chatId: String?,
+                val expectedStatus: TelegramAlertStatus,
+                val shouldSchedule: Boolean,
+            )
             val scenarios = listOf(
-                Triple(true, "alerts@example.com", EmailStatus.PENDING),
-                Triple(true, "   ", EmailStatus.NOT_CONFIGURED),
-                Triple(true, null, EmailStatus.NOT_CONFIGURED),
-                Triple(false, "alerts@example.com", EmailStatus.NOT_CONFIGURED),
+                Scenario(true, "123:ABC", "999", TelegramAlertStatus.PENDING, true),
+                Scenario(true, "   ", "999", TelegramAlertStatus.NOT_CONFIGURED, false),
+                Scenario(true, null, "999", TelegramAlertStatus.NOT_CONFIGURED, false),
+                Scenario(true, "123:ABC", "  ", TelegramAlertStatus.NOT_CONFIGURED, false),
+                Scenario(true, "123:ABC", null, TelegramAlertStatus.NOT_CONFIGURED, false),
+                Scenario(false, "123:ABC", "999", TelegramAlertStatus.NOT_CONFIGURED, false),
             )
 
-            scenarios.forEachIndexed { index, (enabled, recipient, expectedStatus) ->
+            scenarios.forEachIndexed { index, scenario ->
                 val intrusionRepo = FakeIntrusionRepository()
+                val scheduledIds = mutableListOf<String>()
                 val useCase = HandleFailedAuthAttemptUseCase(
                     settingsRepository = FakeSettingsRepository(
                         initialSettings = SecuritySettings(
                             protectionEnabled = true,
                             attemptThreshold = 1,
                             alarmEnabled = false,
-                            emailEnabled = enabled,
-                            emailRecipient = recipient,
+                            telegramEnabled = scenario.enabled,
+                            telegramBotToken = scenario.token,
+                            telegramChatId = scenario.chatId,
                         ),
                     ),
                     intrusionRepository = intrusionRepo,
@@ -460,14 +471,17 @@ class HandleFailedAuthAttemptUseCaseTest {
                     notificationPermissionChecker = NotificationPermissionChecker { true },
                     securityAlarmService = FakeSecurityAlarmService(),
                     clock = FakeClock(1_000L),
-                    idGenerator = { "evt-email-$index" },
+                    idGenerator = { "evt-telegram-$index" },
+                    scheduleTelegramAlert = { scheduledIds.add(it) },
                 )
 
                 val result = useCase()
 
                 assertTrue(result.isSuccess)
-                assertEquals(expectedStatus, intrusionRepo.insertedEvents.single().emailStatus)
-                assertEquals(expectedStatus, result.getOrNull()?.emailStatus)
+                assertEquals(scenario.expectedStatus, intrusionRepo.insertedEvents.single().telegramStatus)
+                assertEquals(scenario.expectedStatus, result.getOrNull()?.telegramStatus)
+                val expectedScheduled = if (scenario.shouldSchedule) listOf("evt-telegram-$index") else emptyList()
+                assertEquals(expectedScheduled, scheduledIds)
             }
         }
 
@@ -524,8 +538,9 @@ class HandleFailedAuthAttemptUseCaseTest {
                         attemptThreshold = 1,
                         alarmEnabled = true,
                         locationEnabled = true,
-                        emailEnabled = true,
-                        emailRecipient = "owner@example.com",
+                        telegramEnabled = true,
+                        telegramBotToken = "123:ABC",
+                        telegramChatId = "999",
                     ),
                     operationLog = operationLog,
                 ),
@@ -550,7 +565,7 @@ class HandleFailedAuthAttemptUseCaseTest {
             assertEquals(3_400L, event?.locationTimestamp)
             assertEquals(LocationSnapshot.SOURCE_FUSED_LAST_KNOWN, event?.locationSource)
             assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
-            assertEquals(EmailStatus.PENDING, event?.emailStatus)
+            assertEquals(TelegramAlertStatus.PENDING, event?.telegramStatus)
 
             val stored = intrusionRepo.storedEvents["evt-loc-ok"]
             assertEquals(-6.2088, stored?.latitude ?: 0.0, 0.0001)
@@ -827,8 +842,10 @@ class HandleFailedAuthAttemptUseCaseTest {
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
         override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
-        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
+        override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setTelegramConfig(botToken: String?, chatId: String?): Result<Unit> =
+            Result.success(Unit)
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
             operationLog?.add("recordSessionFailedAttempt($attemptCount, $timestamp)")
@@ -908,11 +925,11 @@ class HandleFailedAuthAttemptUseCaseTest {
             return Result.success(Unit)
         }
 
-        override suspend fun updateEmailStatus(id: String, emailStatus: EmailStatus): Result<Unit> {
-            operationLog?.add("updateEmailStatus($id, $emailStatus)")
+        override suspend fun updateTelegramStatus(id: String, status: TelegramAlertStatus): Result<Unit> {
+            operationLog?.add("updateTelegramStatus($id, $status)")
             val existing = storedEvents[id]
             if (existing != null) {
-                storedEvents[id] = existing.copy(emailStatus = emailStatus)
+                storedEvents[id] = existing.copy(telegramStatus = status)
             }
             return Result.success(Unit)
         }

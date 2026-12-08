@@ -46,10 +46,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xguard.app.R
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
@@ -66,7 +66,7 @@ fun EventDetailScreen(
     onBack: () -> Unit,
     onDeleteConfirmed: () -> Unit,
     onOpenLocationInMaps: () -> Unit,
-    onSendEmailReport: () -> Unit,
+    onSendTelegramAlert: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -170,10 +170,12 @@ fun EventDetailScreen(
                     EventDetailContent(
                         event = state.event,
                         evidenceFiles = state.evidenceFiles,
-                        emailRecipient = state.emailRecipient,
+                        telegramConfigured = state.telegramConfigured,
+                        telegramChatId = state.telegramChatId,
+                        isSendingTelegram = state.isSendingTelegram,
                         isDeleting = state.isDeleting,
                         onOpenLocationInMaps = onOpenLocationInMaps,
-                        onSendEmailReport = onSendEmailReport,
+                        onSendTelegramAlert = onSendTelegramAlert,
                         onRequestDelete = { showDeleteConfirmation = true },
                     )
                 }
@@ -186,10 +188,12 @@ fun EventDetailScreen(
 private fun EventDetailContent(
     event: IntrusionEvent,
     evidenceFiles: List<EvidenceFile>,
-    emailRecipient: String?,
+    telegramConfigured: Boolean,
+    telegramChatId: String?,
+    isSendingTelegram: Boolean,
     isDeleting: Boolean,
     onOpenLocationInMaps: () -> Unit,
-    onSendEmailReport: () -> Unit,
+    onSendTelegramAlert: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
@@ -278,10 +282,12 @@ private fun EventDetailContent(
             onOpenLocationInMaps = onOpenLocationInMaps,
         )
 
-        EmailReportSectionCard(
+        TelegramAlertSectionCard(
             event = event,
-            emailRecipient = emailRecipient,
-            onSendEmailReport = onSendEmailReport,
+            telegramConfigured = telegramConfigured,
+            telegramChatId = telegramChatId,
+            isSendingTelegram = isSendingTelegram,
+            onSendTelegramAlert = onSendTelegramAlert,
         )
 
         EventDetailSectionCard(
@@ -526,33 +532,36 @@ private fun LocationSectionCard(
 }
 
 @Composable
-private fun EmailReportSectionCard(
+private fun TelegramAlertSectionCard(
     event: IntrusionEvent,
-    emailRecipient: String?,
-    onSendEmailReport: () -> Unit,
+    telegramConfigured: Boolean,
+    telegramChatId: String?,
+    isSendingTelegram: Boolean,
+    onSendTelegramAlert: () -> Unit,
 ) {
     EventDetailSectionCard(
-        heading = stringResource(R.string.event_detail_email_heading),
+        heading = stringResource(R.string.event_detail_telegram_heading),
     ) {
         DetailRow(
-            label = stringResource(R.string.event_detail_email_label),
-            value = emailStatusLabel(event.emailStatus),
+            label = stringResource(R.string.event_detail_telegram_label),
+            value = telegramStatusLabel(event.telegramStatus),
         )
-        val recipient = emailRecipient?.trim()?.takeIf { it.isNotEmpty() }
-        if (recipient != null) {
+        val chatId = telegramChatId?.trim()?.takeIf { it.isNotEmpty() }
+        if (chatId != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             DetailRow(
-                label = stringResource(R.string.event_detail_email_recipient_label),
-                value = recipient,
+                label = stringResource(R.string.event_detail_telegram_chat_id_label),
+                value = chatId,
             )
         }
         Button(
-            onClick = onSendEmailReport,
+            onClick = onSendTelegramAlert,
+            enabled = telegramConfigured && !isSendingTelegram,
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp),
         ) {
-            Text(text = stringResource(R.string.event_detail_email_action_send))
+            Text(text = stringResource(R.string.event_detail_telegram_action_send))
         }
     }
 }
@@ -584,11 +593,11 @@ private fun nullLocationStatusLabel(locationSource: String?): String = when (loc
 }
 
 @Composable
-private fun emailStatusLabel(status: EmailStatus): String = when (status) {
-    EmailStatus.NOT_CONFIGURED -> stringResource(R.string.event_detail_email_not_configured)
-    EmailStatus.PENDING -> stringResource(R.string.event_detail_email_pending)
-    EmailStatus.SENT -> stringResource(R.string.event_detail_email_sent)
-    EmailStatus.FAILED -> stringResource(R.string.event_detail_email_failed)
+private fun telegramStatusLabel(status: TelegramAlertStatus): String = when (status) {
+    TelegramAlertStatus.NOT_CONFIGURED -> stringResource(R.string.event_detail_telegram_not_configured)
+    TelegramAlertStatus.PENDING -> stringResource(R.string.event_detail_telegram_pending)
+    TelegramAlertStatus.SENT -> stringResource(R.string.event_detail_telegram_sent)
+    TelegramAlertStatus.FAILED -> stringResource(R.string.event_detail_telegram_failed)
 }
 
 private fun formatDateTime(millis: Long): String =

@@ -9,9 +9,9 @@ import com.xguard.app.data.local.entity.toDomain
 import com.xguard.app.data.local.entity.toEntity
 import com.xguard.app.data.storage.EvidenceStorageManager
 import com.xguard.app.domain.model.AlarmStatus
-import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -74,9 +74,9 @@ class IntrusionRepositoryImpl(
         )
     }
 
-    override suspend fun updateEmailStatus(id: String, emailStatus: EmailStatus): Result<Unit> =
+    override suspend fun updateTelegramStatus(id: String, status: TelegramAlertStatus): Result<Unit> =
         runLocalOperation {
-            intrusionEventDao.updateEmailStatus(id = id, emailStatus = emailStatus.name)
+            intrusionEventDao.updateTelegramStatus(id = id, telegramStatus = status.name)
         }
 
     override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
