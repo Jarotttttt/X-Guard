@@ -310,6 +310,7 @@ class XGuardContainer(
             initializer {
                 HistoryViewModel(
                     getHistoryUseCase = getHistoryUseCase,
+                    deleteEventUseCase = deleteEventUseCase,
                 )
             }
         }
