@@ -84,7 +84,7 @@ class SettingsScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Bukti & Retensi").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Izin kamera belum diberikan").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(
             "Pengambilan foto latar belakang tunduk pada kebijakan Android dan menampilkan indikator privasi kamera sistem.",
@@ -276,6 +276,7 @@ class SettingsScreenTest {
         }
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Uji Alarm").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Pengaturan Saluran Notifikasi").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Izinkan Notifikasi").performScrollTo().performClick()
@@ -554,7 +555,7 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Izin kamera belum diberikan").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
         assertTrue(requestCameraPermissionCalled)
-        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
         assertEquals(false, toggledTo)
 
         composeTestRule.runOnUiThread {

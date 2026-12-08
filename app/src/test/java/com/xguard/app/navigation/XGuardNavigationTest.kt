@@ -294,6 +294,8 @@ class XGuardNavigationTest {
         }
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         scenario?.onActivity { activity ->
@@ -336,6 +338,8 @@ class XGuardNavigationTest {
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         val launchedPickerIntent = startedPicker.intent
@@ -377,6 +381,8 @@ class XGuardNavigationTest {
         composeTestRule.waitUntilTextDisplayed("Nada Alarm")
 
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
+        composeTestRule.waitUntilTextDisplayed("Pilih Nada Kustom dari Perangkat…")
+        composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         val startedPicker = waitForNextStartedActivityForResult()
         assertEquals(RingtoneManager.ACTION_RINGTONE_PICKER, startedPicker.intent.action)
         scenario?.onActivity { activity ->
@@ -667,9 +673,9 @@ class XGuardNavigationTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
-        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera Depan")
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera")
 
-        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
         val permissionRequest = waitForLastRequestedPermission()
         assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
 
@@ -709,9 +715,9 @@ class XGuardNavigationTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
         composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
-        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera Depan")
+        composeTestRule.waitUntilTextDisplayed("Ambil Foto Kamera")
 
-        composeTestRule.onNodeWithText("Ambil Foto Kamera Depan").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().performClick()
         val permissionRequest = waitForLastRequestedPermission()
         assertTrue(permissionRequest.requestedPermissions.contains(Manifest.permission.CAMERA))
 

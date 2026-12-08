@@ -9,6 +9,7 @@ import com.xguard.app.core.common.DataError
 import com.xguard.app.core.common.DispatchersProvider
 import com.xguard.app.core.datastore.PreferencesKeys
 import com.xguard.app.core.security.TokenCipher
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.SettingsRepository
 import java.io.IOException
@@ -95,6 +96,11 @@ class SettingsRepositoryImpl(
     override suspend fun setCameraEnabled(enabled: Boolean): Result<Unit> =
         editPreferences { prefs ->
             prefs[PreferencesKeys.CAMERA_ENABLED] = enabled
+        }
+
+    override suspend fun setCameraCaptureMode(mode: CameraCaptureMode): Result<Unit> =
+        editPreferences { prefs ->
+            prefs[PreferencesKeys.CAMERA_CAPTURE_MODE] = mode.name
         }
 
     override suspend fun setTelegramEnabled(enabled: Boolean): Result<Unit> =
@@ -196,6 +202,7 @@ class SettingsRepositoryImpl(
             lastAuthSuccessAt = this[PreferencesKeys.LAST_AUTH_SUCCESS_AT],
             locationEnabled = this[PreferencesKeys.LOCATION_ENABLED] ?: false,
             cameraEnabled = this[PreferencesKeys.CAMERA_ENABLED] ?: false,
+            cameraCaptureMode = CameraCaptureMode.fromStorage(this[PreferencesKeys.CAMERA_CAPTURE_MODE]),
             telegramEnabled = this[PreferencesKeys.TELEGRAM_ENABLED] ?: false,
             telegramBotToken = decryptedToken,
             telegramChatId = this[PreferencesKeys.TELEGRAM_CHAT_ID]?.trim()?.takeIf { it.isNotEmpty() },

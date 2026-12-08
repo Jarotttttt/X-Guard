@@ -16,13 +16,23 @@ class EvidenceStorageManager(filesDir: File) {
         ensureDirectory(exportsDir)
     }
 
-    fun createPhotoFile(eventId: String, timestamp: Long): File {
+    fun createPhotoFile(eventId: String, timestamp: Long, suffix: String = ""): File {
         ensureDirectory(photosDir)
         val safeEventId = eventId
             .replace('/', '_')
             .replace('\\', '_')
             .replace('\u0000', '_')
-        return File(photosDir, "event_${safeEventId}_${timestamp}.jpg")
+        val safeSuffix = suffix
+            .trim()
+            .replace('/', '_')
+            .replace('\\', '_')
+            .replace('\u0000', '_')
+        val fileName = if (safeSuffix.isEmpty()) {
+            "event_${safeEventId}_${timestamp}.jpg"
+        } else {
+            "event_${safeEventId}_${timestamp}_${safeSuffix}.jpg"
+        }
+        return File(photosDir, fileName)
     }
 
     /**

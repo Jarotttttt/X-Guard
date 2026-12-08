@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 interface CameraPermissionChecker {
     fun hasCameraPermission(): Boolean
     fun hasFrontCamera(): Boolean
+    fun hasBackCamera(): Boolean = true
 }
 
 class AndroidCameraPermissionChecker(
@@ -24,4 +25,7 @@ class AndroidCameraPermissionChecker(
 
     override fun hasFrontCamera(): Boolean =
         appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
+
+    override fun hasBackCamera(): Boolean =
+        appContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 }

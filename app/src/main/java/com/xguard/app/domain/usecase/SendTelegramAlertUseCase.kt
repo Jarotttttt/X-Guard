@@ -29,18 +29,41 @@ class SendTelegramAlertUseCase(
         }
 
         val caption = formatter.formatAlertCaption(event)
-        val photoFile = event.photoPath
-            ?.let(::File)
-            ?.takeIf { it.exists() && it.isFile && it.length() > 0L }
+        val evidencePhotoFiles = intrusionRepository.getEvidenceFilesForEvent(eventId)
+            .getOrElse { emptyList() }
+            .filter { it.mimeType.startsWith("image/", ignoreCase = true) }
+            .map { File(it.filePath) }
+        val primaryFromEvent = event.photoPath?.let(::File)
+        val photoFiles = buildList {
+            if (primaryFromEvent != null) add(primaryFromEvent)
+            addAll(evidencePhotoFiles)
+        }
+            .distinctBy { it.absolutePath }
+            .filter { it.exists() && it.isFile && it.length() > 0L }
 
-        val deliveryResult = if (photoFile != null) {
+        val deliveryResult = if (photoFiles.isNotEmpty()) {
+            val primaryPhoto = photoFiles.first()
             val photoResult = apiClient.sendPhoto(
                 botToken = token,
                 chatId = chatId,
-                photoFile = photoFile,
+                photoFile = primaryPhoto,
                 caption = caption,
             )
             if (photoResult.isSuccess) {
+                photoFiles.drop(1).forEach { extraPhoto ->
+                    val lensLabel = if (extraPhoto.name.contains("_back", ignoreCase = true)) {
+                        "Foto Kamera Belakang — Kejadian X-Guard"
+                    } else {
+                        "Foto Tambahan — Kejadian X-Guard"
+                    }
+                    // Best-effort secondary photo delivery after primary alert succeeds.
+                    apiClient.sendPhoto(
+                        botToken = token,
+                        chatId = chatId,
+                        photoFile = extraPhoto,
+                        caption = lensLabel,
+                    )
+                }
                 photoResult
             } else {
                 apiClient.sendMessage(

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.xguard.app.core.common.DataError
 import com.xguard.app.core.notifications.NotificationChannelManager
 import com.xguard.app.core.notifications.NotificationPermissionChecker
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteAllDataUseCase
@@ -79,8 +80,10 @@ class SettingsViewModel(
             alarmSoundUri = settings.alarmSoundUri,
             alarmChannelVersion = settings.alarmChannelVersion,
             cameraEnabled = settings.cameraEnabled,
+            cameraCaptureMode = settings.cameraCaptureMode,
             hasCameraPermission = permissionReadiness.hasCameraPermission,
             hasFrontCamera = permissionReadiness.hasFrontCamera,
+            hasBackCamera = permissionReadiness.hasBackCamera,
             telegramEnabled = settings.telegramEnabled,
             telegramBotToken = settings.telegramBotToken,
             telegramChatId = settings.telegramChatId,
@@ -107,6 +110,7 @@ class SettingsViewModel(
                     hasBackgroundLocationPermission = currentPermissions.hasBackgroundLocationPermission,
                     hasCameraPermission = currentPermissions.hasCameraPermission,
                     hasFrontCamera = currentPermissions.hasFrontCamera,
+                    hasBackCamera = currentPermissions.hasBackCamera,
                     isDetectingTelegramChatId = currentFlags.isDetectingTelegramChatId,
                     detectedTelegramChatId = currentTelegram.detectedTelegramChatId,
                     telegramDetectError = currentTelegram.telegramDetectError,
@@ -128,6 +132,7 @@ class SettingsViewModel(
                 hasBackgroundLocationPermission = permissionReadinessState.value.hasBackgroundLocationPermission,
                 hasCameraPermission = permissionReadinessState.value.hasCameraPermission,
                 hasFrontCamera = permissionReadinessState.value.hasFrontCamera,
+                hasBackCamera = permissionReadinessState.value.hasBackCamera,
                 readiness = permissionReadinessState.value.readiness,
             ),
         )
@@ -219,6 +224,17 @@ class SettingsViewModel(
                 if (enabled && !cameraPermissionChecker.hasCameraPermission()) {
                     _effects.send(SettingsEffect.RequestCameraPermission)
                 }
+            } else {
+                setSaveFailedFeedback()
+            }
+        }
+    }
+
+    fun onCameraCaptureModeSelected(mode: CameraCaptureMode) {
+        viewModelScope.launch {
+            val result = settingsRepository.setCameraCaptureMode(mode)
+            if (result.isSuccess) {
+                clearFeedback()
             } else {
                 setSaveFailedFeedback()
             }
@@ -477,6 +493,7 @@ class SettingsViewModel(
             hasBackgroundLocationPermission = locationPermissionChecker.hasBackgroundLocationPermission(),
             hasCameraPermission = cameraPermissionChecker.hasCameraPermission(),
             hasFrontCamera = cameraPermissionChecker.hasFrontCamera(),
+            hasBackCamera = cameraPermissionChecker.hasBackCamera(),
         )
 
     private data class PermissionAndReadinessState(
@@ -486,6 +503,7 @@ class SettingsViewModel(
         val hasBackgroundLocationPermission: Boolean = true,
         val hasCameraPermission: Boolean = false,
         val hasFrontCamera: Boolean = true,
+        val hasBackCamera: Boolean = true,
     )
 
     private data class TelegramTransientState(

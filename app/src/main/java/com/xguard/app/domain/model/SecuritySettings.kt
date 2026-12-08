@@ -13,6 +13,7 @@ data class SecuritySettings(
     val lastAuthSuccessAt: Long? = null,
     val locationEnabled: Boolean = false,
     val cameraEnabled: Boolean = false,
+    val cameraCaptureMode: CameraCaptureMode = CameraCaptureMode.FRONT,
     val telegramEnabled: Boolean = false,
     val telegramBotToken: String? = null,
     val telegramChatId: String? = null,
