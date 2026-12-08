@@ -2,11 +2,14 @@ package com.xguard.app.feature.settings
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -35,6 +39,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -42,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +69,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.xguard.app.R
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.service.alarm.BuiltInAlarmSounds
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 
@@ -92,6 +100,8 @@ fun SettingsScreen(
     onDeleteAllConfirmed: () -> Unit,
     onRefreshReadiness: () -> Unit,
     modifier: Modifier = Modifier,
+    onCameraCaptureModeSelected: (CameraCaptureMode) -> Unit = {},
+    onAlarmSoundPicked: (String?) -> Unit = {},
     onResetTelegramDialogState: () -> Unit = {},
     onOpenLockScreenSettings: (() -> Unit)? = null,
 ) {
@@ -102,6 +112,7 @@ fun SettingsScreen(
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
     var showDeleteAllDialog by remember { mutableStateOf(false) }
     var showTelegramConfigDialog by remember { mutableStateOf(false) }
+    var showAlarmSoundDialog by remember { mutableStateOf(false) }
     var draftBotToken by remember { mutableStateOf("") }
     var draftChatId by remember { mutableStateOf("") }
     var showBotToken by remember { mutableStateOf(false) }
@@ -320,6 +331,21 @@ fun SettingsScreen(
         )
     }
 
+    if (showAlarmSoundDialog) {
+        AlarmSoundPickerDialog(
+            currentSoundUri = state.alarmSoundUri,
+            onSelectSoundUri = { uri ->
+                showAlarmSoundDialog = false
+                onAlarmSoundPicked(uri)
+            },
+            onPickFromDevice = {
+                showAlarmSoundDialog = false
+                onSelectAlarmSound()
+            },
+            onDismiss = { showAlarmSoundDialog = false },
+        )
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -357,12 +383,15 @@ fun SettingsScreen(
                 hasFineLocationPermission = state.hasFineLocationPermission,
                 hasBackgroundLocationPermission = state.hasBackgroundLocationPermission,
                 cameraEnabled = state.cameraEnabled,
+                cameraCaptureMode = state.cameraCaptureMode,
                 hasCameraPermission = state.hasCameraPermission,
                 hasFrontCamera = state.hasFrontCamera,
+                hasBackCamera = state.hasBackCamera,
                 onRetentionDaysSelected = onRetentionDaysSelected,
                 onLocationToggled = onLocationToggled,
                 onRequestLocationPermission = onRequestLocationPermission,
                 onCameraToggled = onCameraToggled,
+                onCameraCaptureModeSelected = onCameraCaptureModeSelected,
                 onRequestCameraPermission = onRequestCameraPermission,
             )
 
@@ -370,7 +399,7 @@ fun SettingsScreen(
                 state = state,
                 alarmSoundLabel = resolveAlarmSoundLabel(context = context, soundUri = state.alarmSoundUri),
                 onAlarmToggled = onAlarmToggled,
-                onSelectAlarmSound = onSelectAlarmSound,
+                onSelectAlarmSound = { showAlarmSoundDialog = true },
                 onTestAlarm = onTestAlarm,
                 onOpenChannelSettings = onOpenChannelSettings,
                 onRequestNotificationPermission = onRequestNotificationPermission,
@@ -598,12 +627,15 @@ private fun EvidenceSettingsSection(
     hasFineLocationPermission: Boolean,
     hasBackgroundLocationPermission: Boolean,
     cameraEnabled: Boolean,
+    cameraCaptureMode: CameraCaptureMode,
     hasCameraPermission: Boolean,
     hasFrontCamera: Boolean,
+    hasBackCamera: Boolean,
     onRetentionDaysSelected: (Int) -> Unit,
     onLocationToggled: (Boolean) -> Unit,
     onRequestLocationPermission: () -> Unit,
     onCameraToggled: (Boolean) -> Unit,
+    onCameraCaptureModeSelected: (CameraCaptureMode) -> Unit,
     onRequestCameraPermission: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
@@ -729,8 +761,48 @@ private fun EvidenceSettingsSection(
                     onCheckedChange = onCameraToggled,
                 )
 
+                if (cameraEnabled) {
+                    Text(
+                        text = stringResource(R.string.settings_camera_mode_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val cameraModeOptions = listOf(
+                        CameraCaptureMode.FRONT to stringResource(R.string.settings_camera_mode_front),
+                        CameraCaptureMode.BACK to stringResource(R.string.settings_camera_mode_back),
+                        CameraCaptureMode.BOTH to stringResource(R.string.settings_camera_mode_both),
+                    )
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        cameraModeOptions.forEachIndexed { index, (mode, label) ->
+                            SegmentedButton(
+                                selected = cameraCaptureMode == mode,
+                                onClick = { onCameraCaptureModeSelected(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = cameraModeOptions.size,
+                                ),
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val hasSelectedCameraHardware = when (cameraCaptureMode) {
+                    CameraCaptureMode.FRONT -> hasFrontCamera
+                    CameraCaptureMode.BACK -> hasBackCamera
+                    CameraCaptureMode.BOTH -> hasFrontCamera || hasBackCamera
+                }
                 val cameraStatusText = when {
-                    !hasFrontCamera ->
+                    !hasSelectedCameraHardware && cameraCaptureMode == CameraCaptureMode.BACK ->
+                        stringResource(R.string.settings_camera_back_unavailable)
+                    !hasSelectedCameraHardware ->
                         stringResource(R.string.settings_camera_front_unavailable)
                     hasCameraPermission ->
                         stringResource(R.string.settings_camera_permission_granted)
@@ -738,7 +810,7 @@ private fun EvidenceSettingsSection(
                         stringResource(R.string.settings_camera_permission_denied)
                 }
                 val cameraStatusColor = when {
-                    !hasFrontCamera -> statusColors.attentionRequired
+                    !hasSelectedCameraHardware -> statusColors.attentionRequired
                     hasCameraPermission -> statusColors.armed
                     cameraEnabled -> statusColors.attentionRequired
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -768,7 +840,7 @@ private fun EvidenceSettingsSection(
                             color = cameraStatusColor,
                         )
                     }
-                    if (cameraEnabled && !hasCameraPermission && hasFrontCamera) {
+                    if (cameraEnabled && !hasCameraPermission && hasSelectedCameraHardware) {
                         TextButton(
                             onClick = onRequestCameraPermission,
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
@@ -1217,6 +1289,228 @@ private fun SettingsFeedbackBanner(feedback: SettingsFeedback) {
 }
 
 @Composable
+private fun AlarmSoundPickerDialog(
+    currentSoundUri: String?,
+    onSelectSoundUri: (String?) -> Unit,
+    onPickFromDevice: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var playingPresetId by remember { mutableStateOf<String?>(null) }
+    var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopPreview() {
+        runCatching {
+            activePlayer?.stop()
+        }
+        runCatching {
+            activePlayer?.release()
+        }
+        activePlayer = null
+        playingPresetId = null
+    }
+
+    fun togglePreview(presetId: String, rawResId: Int) {
+        if (playingPresetId == presetId) {
+            stopPreview()
+            return
+        }
+        stopPreview()
+        val player = runCatching {
+            val afd = context.resources.openRawResourceFd(rawResId)
+            MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                setOnCompletionListener {
+                    stopPreview()
+                }
+                prepare()
+                start()
+            }
+        }.getOrNull()
+        if (player != null) {
+            activePlayer = player
+            playingPresetId = presetId
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopPreview()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            stopPreview()
+            onDismiss()
+        },
+        title = {
+            Text(text = stringResource(R.string.settings_alarm_sound_picker_title))
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_alarm_sound_dialog_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+
+                val isDefaultSelected = currentSoundUri == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable {
+                            stopPreview()
+                            onSelectSoundUri(null)
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = isDefaultSelected,
+                        onClick = null,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_alarm_sound_default),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                val isSilentSelected = currentSoundUri == SecuritySettings.SILENT_SOUND_URI
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable {
+                            stopPreview()
+                            onSelectSoundUri(SecuritySettings.SILENT_SOUND_URI)
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(
+                        selected = isSilentSelected,
+                        onClick = null,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_alarm_sound_silent),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                BuiltInAlarmSounds.all.forEach { preset ->
+                    val presetUri = preset.toUriString(context.packageName)
+                    val isSelected = currentSoundUri == presetUri
+                    val isPlaying = playingPresetId == preset.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clickable {
+                                stopPreview()
+                                onSelectSoundUri(presetUri)
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = null,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(preset.titleResId),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(preset.descriptionResId),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { togglePreview(preset.id, preset.rawResId) },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) XGuardIcons.Stop else XGuardIcons.Play,
+                                contentDescription = stringResource(
+                                    if (isPlaying) {
+                                        R.string.settings_alarm_sound_preview_stop_cd
+                                    } else {
+                                        R.string.settings_alarm_sound_preview_play_cd
+                                    },
+                                ),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        stopPreview()
+                        onPickFromDevice()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_alarm_sound_option_device))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    stopPreview()
+                    onDismiss()
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(text = stringResource(R.string.settings_alarm_sound_dialog_close))
+            }
+        },
+    )
+}
+
+@Composable
 private fun resolveAlarmSoundLabel(
     context: Context,
     soundUri: String?,
@@ -1226,6 +1520,10 @@ private fun resolveAlarmSoundLabel(
     }
     if (soundUri.isNullOrBlank()) {
         return stringResource(R.string.settings_alarm_sound_default)
+    }
+    val builtIn = BuiltInAlarmSounds.findByUri(context, soundUri)
+    if (builtIn != null) {
+        return stringResource(builtIn.titleResId)
     }
     val resolvedTitle = remember(soundUri) {
         runCatching {

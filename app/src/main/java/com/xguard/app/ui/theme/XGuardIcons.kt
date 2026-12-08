@@ -263,6 +263,25 @@ object XGuardIcons {
         }
     }
 
+    val Play: ImageVector by lazy {
+        strokeIcon("XGuardPlay") {
+            moveTo(7.5f, 5.5f)
+            lineTo(18.5f, 12f)
+            lineTo(7.5f, 18.5f)
+            close()
+        }
+    }
+
+    val Stop: ImageVector by lazy {
+        strokeIcon("XGuardStop") {
+            moveTo(7f, 7f)
+            horizontalLineTo(17f)
+            verticalLineTo(17f)
+            horizontalLineTo(7f)
+            close()
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         buildPath: PathBuilder.() -> Unit,

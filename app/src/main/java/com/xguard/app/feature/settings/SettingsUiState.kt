@@ -1,5 +1,6 @@
 package com.xguard.app.feature.settings
 
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.feature.permissions.DeviceReadiness
 
@@ -28,8 +29,10 @@ data class SettingsUiState(
     val alarmSoundUri: String? = null,
     val alarmChannelVersion: Int = 1,
     val cameraEnabled: Boolean = false,
+    val cameraCaptureMode: CameraCaptureMode = CameraCaptureMode.FRONT,
     val hasCameraPermission: Boolean = false,
     val hasFrontCamera: Boolean = true,
+    val hasBackCamera: Boolean = true,
     val telegramEnabled: Boolean = false,
     val telegramBotToken: String? = null,
     val telegramChatId: String? = null,

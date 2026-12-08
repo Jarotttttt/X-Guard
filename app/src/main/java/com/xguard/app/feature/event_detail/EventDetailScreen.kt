@@ -304,7 +304,10 @@ private fun EventDetailContent(
             onSendTelegramAlert = onSendTelegramAlert,
         )
 
-        PhotoEvidenceSectionCard(event = event)
+        PhotoEvidenceSectionCard(
+            event = event,
+            evidenceFiles = evidenceFiles,
+        )
 
         if (evidenceFiles.isNotEmpty()) {
             EventDetailSectionCard(
@@ -539,19 +542,36 @@ private fun LocationSectionCard(
 }
 
 @Composable
-private fun PhotoEvidenceSectionCard(event: IntrusionEvent) {
-    val photoPath = event.photoPath?.trim()?.takeIf { it.isNotEmpty() }
-    var photoLoadAttempted by remember(photoPath) { mutableStateOf(false) }
-    val photoBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = photoPath) {
+private fun PhotoEvidenceSectionCard(
+    event: IntrusionEvent,
+    evidenceFiles: List<EvidenceFile>,
+) {
+    val photoPaths = remember(event.photoPath, evidenceFiles) {
+        buildList {
+            event.photoPath?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            evidenceFiles
+                .filter { it.mimeType.startsWith("image/", ignoreCase = true) }
+                .map { it.filePath.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach(::add)
+        }.distinct()
+    }
+    var photoLoadAttempted by remember(photoPaths) { mutableStateOf(false) }
+    val loadedPhotos by produceState<List<Pair<String, ImageBitmap>>>(
+        initialValue = emptyList(),
+        key1 = photoPaths,
+    ) {
         photoLoadAttempted = false
-        value = if (photoPath == null) {
-            null
+        value = if (photoPaths.isEmpty()) {
+            emptyList()
         } else {
             withContext(Dispatchers.IO) {
-                decodeSampledImageBitmap(
-                    filePath = photoPath,
-                    maxDimensionPx = MAX_PHOTO_PREVIEW_DIMENSION_PX,
-                )
+                photoPaths.mapNotNull { path ->
+                    decodeSampledImageBitmap(
+                        filePath = path,
+                        maxDimensionPx = MAX_PHOTO_PREVIEW_DIMENSION_PX,
+                    )?.let { bitmap -> path to bitmap }
+                }
             }
         }
         photoLoadAttempted = true
@@ -560,24 +580,40 @@ private fun PhotoEvidenceSectionCard(event: IntrusionEvent) {
     EventDetailSectionCard(
         heading = stringResource(R.string.event_detail_photo_heading),
     ) {
-        val loadedBitmap = photoBitmap
         when {
-            loadedBitmap != null -> {
-                Image(
-                    bitmap = loadedBitmap,
-                    contentDescription = stringResource(R.string.event_detail_photo_content_description),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(PHOTO_PREVIEW_ASPECT_RATIO)
-                        .clip(MaterialTheme.shapes.medium),
-                )
+            loadedPhotos.isNotEmpty() -> {
+                loadedPhotos.forEachIndexed { index, (path, bitmap) ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (loadedPhotos.size > 1) {
+                        val lensLabel = if (path.contains("_back", ignoreCase = true)) {
+                            stringResource(R.string.settings_camera_mode_back)
+                        } else {
+                            stringResource(R.string.settings_camera_mode_front)
+                        }
+                        Text(
+                            text = lensLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = stringResource(R.string.event_detail_photo_content_description),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(PHOTO_PREVIEW_ASPECT_RATIO)
+                            .clip(MaterialTheme.shapes.medium),
+                    )
+                }
                 DetailRow(
                     label = stringResource(R.string.event_detail_photo_label),
                     value = stringResource(R.string.event_detail_photo_captured),
                 )
             }
-            photoPath != null && !photoLoadAttempted -> {
+            photoPaths.isNotEmpty() && !photoLoadAttempted -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -594,7 +630,7 @@ private fun PhotoEvidenceSectionCard(event: IntrusionEvent) {
                     label = stringResource(R.string.event_detail_photo_label),
                     value = missingPhotoStatusLabel(
                         status = event.photoStatus,
-                        hadPhotoPath = photoPath != null,
+                        hadPhotoPath = photoPaths.isNotEmpty(),
                     ),
                 )
             }

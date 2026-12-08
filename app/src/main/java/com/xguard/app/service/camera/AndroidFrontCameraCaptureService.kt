@@ -33,6 +33,8 @@ internal interface CameraXSessionProvider {
 
 internal interface CameraXSession {
     fun bindFrontImageCapture(lifecycleOwner: LifecycleOwner, imageCapture: ImageCapture)
+    fun bindBackImageCapture(lifecycleOwner: LifecycleOwner, imageCapture: ImageCapture) =
+        bindFrontImageCapture(lifecycleOwner, imageCapture)
     fun takePicture(
         imageCapture: ImageCapture,
         outputFile: File,
@@ -68,17 +70,41 @@ class AndroidFrontCameraCaptureService internal constructor(
 
     private val appContext: Context = context.applicationContext ?: context
 
-    override suspend fun captureFrontPhoto(eventId: String, timestamp: Long): CameraCaptureResult {
+    override suspend fun captureFrontPhoto(eventId: String, timestamp: Long): CameraCaptureResult =
+        capturePhoto(eventId = eventId, timestamp = timestamp, isFront = true)
+
+    override suspend fun captureBackPhoto(eventId: String, timestamp: Long): CameraCaptureResult =
+        capturePhoto(eventId = eventId, timestamp = timestamp, isFront = false)
+
+    private suspend fun capturePhoto(
+        eventId: String,
+        timestamp: Long,
+        isFront: Boolean,
+    ): CameraCaptureResult {
         if (!permissionChecker.hasCameraPermission()) {
             return CameraCaptureResult.PermissionDenied
         }
-        if (!permissionChecker.hasFrontCamera()) {
-            return CameraCaptureResult.Unavailable(FRONT_CAMERA_UNAVAILABLE_REASON)
+        val unavailableReason = if (isFront) {
+            FRONT_CAMERA_UNAVAILABLE_REASON
+        } else {
+            BACK_CAMERA_UNAVAILABLE_REASON
+        }
+        val hasHardware = if (isFront) {
+            permissionChecker.hasFrontCamera()
+        } else {
+            permissionChecker.hasBackCamera()
+        }
+        if (!hasHardware) {
+            return CameraCaptureResult.Unavailable(unavailableReason)
         }
 
         val outputFile = try {
             withContext(dispatchers.io) {
-                storageManager.createPhotoFile(eventId = eventId, timestamp = timestamp)
+                storageManager.createPhotoFile(
+                    eventId = eventId,
+                    timestamp = timestamp,
+                    suffix = if (isFront) "" else "back",
+                )
             }
         } catch (cancellationException: CancellationException) {
             throw cancellationException
@@ -111,7 +137,11 @@ class AndroidFrontCameraCaptureService internal constructor(
                         it.start()
                     }
                     openedSession.unbindAll()
-                    openedSession.bindFrontImageCapture(owner, imageCapture)
+                    if (isFront) {
+                        openedSession.bindFrontImageCapture(owner, imageCapture)
+                    } else {
+                        openedSession.bindBackImageCapture(owner, imageCapture)
+                    }
                 }
 
                 takePicture(
@@ -135,11 +165,11 @@ class AndroidFrontCameraCaptureService internal constructor(
             )
         } catch (unavailableException: CameraInfoUnavailableException) {
             CameraCaptureResult.Unavailable(
-                unavailableException.message ?: FRONT_CAMERA_UNAVAILABLE_REASON,
+                unavailableException.message ?: unavailableReason,
             )
         } catch (illegalArgumentException: IllegalArgumentException) {
             CameraCaptureResult.Unavailable(
-                illegalArgumentException.message ?: FRONT_CAMERA_UNAVAILABLE_REASON,
+                illegalArgumentException.message ?: unavailableReason,
             )
         } catch (illegalStateException: IllegalStateException) {
             CameraCaptureResult.Failed(
@@ -147,7 +177,11 @@ class AndroidFrontCameraCaptureService internal constructor(
             )
         } catch (throwable: Throwable) {
             CameraCaptureResult.Failed(
-                throwable.message ?: "Gagal mengambil foto kamera depan",
+                throwable.message ?: if (isFront) {
+                    "Gagal mengambil foto kamera depan"
+                } else {
+                    "Gagal mengambil foto kamera belakang"
+                },
             )
         } finally {
             withContext(NonCancellable) {
@@ -273,6 +307,17 @@ class AndroidFrontCameraCaptureService internal constructor(
             )
         }
 
+        override fun bindBackImageCapture(
+            lifecycleOwner: LifecycleOwner,
+            imageCapture: ImageCapture,
+        ) {
+            provider.bindToLifecycle(
+                lifecycleOwner,
+                CameraSelector.DEFAULT_BACK_CAMERA,
+                imageCapture,
+            )
+        }
+
         override fun takePicture(
             imageCapture: ImageCapture,
             outputFile: File,
@@ -305,6 +350,7 @@ class AndroidFrontCameraCaptureService internal constructor(
         const val CAPTURE_TIMEOUT_MILLIS = 4_000L
         const val JPEG_QUALITY = 80
         const val FRONT_CAMERA_UNAVAILABLE_REASON = "Kamera depan tidak tersedia"
+        const val BACK_CAMERA_UNAVAILABLE_REASON = "Kamera belakang tidak tersedia"
 
         fun createDefaultCameraExecutor(): Executor =
             Executors.newSingleThreadExecutor { runnable ->

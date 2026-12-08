@@ -4,6 +4,7 @@ import com.xguard.app.core.common.Clock
 import com.xguard.app.core.common.suspendRunCatching
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.CameraCaptureMode
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
@@ -106,9 +107,13 @@ class HandleFailedAuthAttemptUseCase(
             event = captureAndUpdateLocation(event)
         }
 
-        // 3. Front camera capture (bounded 4,000 ms).
+        // 3. Camera capture (front, back, or both depending on cameraCaptureMode).
         if (settings.cameraEnabled) {
-            event = captureAndUpdateFrontPhoto(event = event, capturedAt = now)
+            event = captureAndUpdatePhotos(
+                event = event,
+                capturedAt = now,
+                mode = settings.cameraCaptureMode,
+            )
         }
 
         // 4. Local security alarm.
@@ -210,11 +215,12 @@ class HandleFailedAuthAttemptUseCase(
         }
     }
 
-    private suspend fun captureAndUpdateFrontPhoto(
+    private suspend fun captureAndUpdatePhotos(
         event: IntrusionEvent,
         capturedAt: Long,
+        mode: CameraCaptureMode,
     ): IntrusionEvent {
-        if (!cameraPermissionChecker.hasCameraPermission() || !cameraPermissionChecker.hasFrontCamera()) {
+        if (!cameraPermissionChecker.hasCameraPermission()) {
             val updated = safeUpdatePhoto(
                 eventId = event.id,
                 photoPath = null,
@@ -227,75 +233,98 @@ class HandleFailedAuthAttemptUseCase(
             }
         }
 
-        val captureResult = try {
-            withTimeoutOrNull(CAMERA_CAPTURE_TIMEOUT_MILLIS) {
-                frontCameraCaptureService.captureFrontPhoto(
-                    eventId = event.id,
-                    timestamp = capturedAt,
-                )
-            }
-        } catch (cancellationException: CancellationException) {
-            throw cancellationException
-        } catch (_: Throwable) {
-            null
+        val perCameraTimeout = if (mode == CameraCaptureMode.BOTH) {
+            DUAL_CAMERA_PER_LENS_TIMEOUT_MILLIS
+        } else {
+            CAMERA_CAPTURE_TIMEOUT_MILLIS
         }
 
-        return when (captureResult) {
-            is CameraCaptureResult.Captured -> {
+        val results = mutableListOf<CameraCaptureResult>()
+
+        if (mode == CameraCaptureMode.FRONT || mode == CameraCaptureMode.BOTH) {
+            if (cameraPermissionChecker.hasFrontCamera()) {
+                val frontResult = try {
+                    withTimeoutOrNull(perCameraTimeout) {
+                        frontCameraCaptureService.captureFrontPhoto(
+                            eventId = event.id,
+                            timestamp = capturedAt,
+                        )
+                    }
+                } catch (cancellationException: CancellationException) {
+                    throw cancellationException
+                } catch (_: Throwable) {
+                    null
+                }
+                results.add(frontResult ?: CameraCaptureResult.Failed("Waktu pengambilan foto depan habis"))
+            } else {
+                results.add(CameraCaptureResult.Unavailable("Kamera depan tidak tersedia"))
+            }
+        }
+
+        if (mode == CameraCaptureMode.BACK || mode == CameraCaptureMode.BOTH) {
+            if (cameraPermissionChecker.hasBackCamera()) {
+                val backResult = try {
+                    withTimeoutOrNull(perCameraTimeout) {
+                        frontCameraCaptureService.captureBackPhoto(
+                            eventId = event.id,
+                            timestamp = capturedAt,
+                        )
+                    }
+                } catch (cancellationException: CancellationException) {
+                    throw cancellationException
+                } catch (_: Throwable) {
+                    null
+                }
+                results.add(backResult ?: CameraCaptureResult.Failed("Waktu pengambilan foto belakang habis"))
+            } else {
+                results.add(CameraCaptureResult.Unavailable("Kamera belakang tidak tersedia"))
+            }
+        }
+
+        val capturedPhotos = results.filterIsInstance<CameraCaptureResult.Captured>()
+        if (capturedPhotos.isNotEmpty()) {
+            capturedPhotos.forEach { captured ->
                 safeInsertEvidenceFile(
                     EvidenceFile(
                         id = UUID.randomUUID().toString(),
                         eventId = event.id,
-                        filePath = captureResult.filePath,
-                        mimeType = captureResult.mimeType,
-                        fileSize = captureResult.fileSize,
+                        filePath = captured.filePath,
+                        mimeType = captured.mimeType,
+                        fileSize = captured.fileSize,
                         createdAt = capturedAt,
                     ),
                 )
-                val updated = safeUpdatePhoto(
-                    eventId = event.id,
-                    photoPath = captureResult.filePath,
+            }
+            val primaryPath = capturedPhotos.first().filePath
+            val updated = safeUpdatePhoto(
+                eventId = event.id,
+                photoPath = primaryPath,
+                photoStatus = PhotoStatus.CAPTURED,
+            )
+            return if (updated) {
+                event.copy(
+                    photoPath = primaryPath,
                     photoStatus = PhotoStatus.CAPTURED,
                 )
-                if (updated) {
-                    event.copy(
-                        photoPath = captureResult.filePath,
-                        photoStatus = PhotoStatus.CAPTURED,
-                    )
-                } else {
-                    event
-                }
+            } else {
+                event
             }
+        }
 
-            CameraCaptureResult.PermissionDenied,
-            is CameraCaptureResult.Unavailable,
-            -> {
-                val updated = safeUpdatePhoto(
-                    eventId = event.id,
-                    photoPath = null,
-                    photoStatus = PhotoStatus.UNAVAILABLE,
-                )
-                if (updated) {
-                    event.copy(photoPath = null, photoStatus = PhotoStatus.UNAVAILABLE)
-                } else {
-                    event
-                }
-            }
-
-            is CameraCaptureResult.Failed,
-            null,
-            -> {
-                val updated = safeUpdatePhoto(
-                    eventId = event.id,
-                    photoPath = null,
-                    photoStatus = PhotoStatus.FAILED,
-                )
-                if (updated) {
-                    event.copy(photoPath = null, photoStatus = PhotoStatus.FAILED)
-                } else {
-                    event
-                }
-            }
+        val finalStatus = if (results.any { it is CameraCaptureResult.Failed }) {
+            PhotoStatus.FAILED
+        } else {
+            PhotoStatus.UNAVAILABLE
+        }
+        val updated = safeUpdatePhoto(
+            eventId = event.id,
+            photoPath = null,
+            photoStatus = finalStatus,
+        )
+        return if (updated) {
+            event.copy(photoPath = null, photoStatus = finalStatus)
+        } else {
+            event
         }
     }
 
@@ -348,6 +377,7 @@ class HandleFailedAuthAttemptUseCase(
     private companion object {
         const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 3_000L
         const val CAMERA_CAPTURE_TIMEOUT_MILLIS = 4_000L
+        const val DUAL_CAMERA_PER_LENS_TIMEOUT_MILLIS = 3_000L
 
         val DefaultDisabledLocationPermissionChecker = object : LocationPermissionChecker {
             override fun hasAnyLocationPermission(): Boolean = false
