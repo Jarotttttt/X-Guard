@@ -47,9 +47,12 @@ import com.xguard.app.R
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
+import com.xguard.app.ui.theme.XGuardStatusColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -402,6 +405,8 @@ private fun HistoryEventCard(
                     MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val (photoText, photoBg, photoFg) = resolvePhotoBadge(event, statusColors)
+            val telegramBadge = resolveTelegramBadge(event.telegramStatus, statusColors)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -417,10 +422,18 @@ private fun HistoryEventCard(
                     contentColor = locationFg,
                 )
                 HistoryStatusBadge(
-                    text = stringResource(R.string.history_photo_inactive),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = photoText,
+                    containerColor = photoBg,
+                    contentColor = photoFg,
                 )
+                if (telegramBadge != null) {
+                    val (telegramText, telegramBg, telegramFg) = telegramBadge
+                    HistoryStatusBadge(
+                        text = telegramText,
+                        containerColor = telegramBg,
+                        contentColor = telegramFg,
+                    )
+                }
             }
             val unlockedAt = event.unlockedAfterTimestamp
             if (unlockedAt != null) {
@@ -462,6 +475,59 @@ private fun HistoryStatusBadge(
         )
     }
 }
+
+@Composable
+private fun resolvePhotoBadge(
+    event: IntrusionEvent,
+    statusColors: XGuardStatusColors,
+): Triple<String, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> =
+    when {
+        event.photoStatus == PhotoStatus.CAPTURED && !event.photoPath.isNullOrBlank() -> Triple(
+            stringResource(R.string.history_photo_available),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        event.photoStatus == PhotoStatus.FAILED -> Triple(
+            stringResource(R.string.history_photo_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        event.photoStatus == PhotoStatus.UNAVAILABLE ||
+            event.photoStatus == PhotoStatus.CAPTURED -> Triple(
+            stringResource(R.string.history_photo_unavailable),
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> Triple(
+            stringResource(R.string.history_photo_inactive),
+            MaterialTheme.colorScheme.surfaceContainerHigh,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+
+@Composable
+private fun resolveTelegramBadge(
+    status: TelegramAlertStatus,
+    statusColors: XGuardStatusColors,
+): Triple<String, androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color>? =
+    when (status) {
+        TelegramAlertStatus.SENT -> Triple(
+            stringResource(R.string.history_telegram_sent),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        TelegramAlertStatus.PENDING -> Triple(
+            stringResource(R.string.history_telegram_pending),
+            statusColors.attentionRequiredContainer,
+            statusColors.onAttentionRequired,
+        )
+        TelegramAlertStatus.FAILED -> Triple(
+            stringResource(R.string.history_telegram_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        TelegramAlertStatus.NOT_CONFIGURED -> null
+    }
 
 @Composable
 private fun alarmStatusLabel(status: AlarmStatus): String = when (status) {

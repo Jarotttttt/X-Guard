@@ -3,16 +3,21 @@ package com.xguard.app.feature.history
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertEquals
@@ -138,7 +143,7 @@ class HistoryScreenTest {
     }
 
     @Test
-    fun `displays Lokasi tersedia badge with alarm and Foto tidak aktif badges for fresh location`() {
+    fun `displays Lokasi tersedia badge with alarm and Foto nonaktif badges for fresh location`() {
         val eventTime = 1_765_100_000_000L
         val event = IntrusionEvent(
             id = "evt-loc-fresh",
@@ -167,7 +172,7 @@ class HistoryScreenTest {
 
         composeTestRule.onNodeWithText("Alarm dipicu").assertIsDisplayed()
         composeTestRule.onNodeWithText("Lokasi tersedia").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto nonaktif").assertIsDisplayed()
     }
 
     @Test
@@ -199,7 +204,7 @@ class HistoryScreenTest {
 
         composeTestRule.onNodeWithText("Alarm nonaktif").assertIsDisplayed()
         composeTestRule.onNodeWithText("Lokasi tersedia (lama)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto nonaktif").assertIsDisplayed()
     }
 
     @Test
@@ -229,6 +234,77 @@ class HistoryScreenTest {
 
         composeTestRule.onNodeWithText("Izin notifikasi ditolak").assertIsDisplayed()
         composeTestRule.onNodeWithText("Lokasi tidak tersedia").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto nonaktif").assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays photo and Telegram badges accurately across all status combinations`() {
+        val capturedSent = IntrusionEvent(
+            id = "evt-1",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            photoPath = "/data/user/0/com.xguard.app/files/evidence/photos/e1.jpg",
+            photoStatus = PhotoStatus.CAPTURED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.SENT,
+        )
+        val failedPending = IntrusionEvent(
+            id = "evt-2",
+            timestamp = 1_765_100_010_000L,
+            failedAttempts = 4,
+            photoPath = null,
+            photoStatus = PhotoStatus.FAILED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.PENDING,
+        )
+        val unavailableFailed = IntrusionEvent(
+            id = "evt-3",
+            timestamp = 1_765_100_020_000L,
+            failedAttempts = 5,
+            photoPath = null,
+            photoStatus = PhotoStatus.UNAVAILABLE,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.FAILED,
+        )
+        val capturedBlankPath = IntrusionEvent(
+            id = "evt-4",
+            timestamp = 1_765_100_030_000L,
+            failedAttempts = 6,
+            photoPath = "   ",
+            photoStatus = PhotoStatus.CAPTURED,
+            alarmStatus = AlarmStatus.TRIGGERED,
+            telegramStatus = TelegramAlertStatus.NOT_CONFIGURED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                HistoryScreen(
+                    state = HistoryUiState(
+                        selectedFilter = DateFilter.All,
+                        events = listOf(capturedSent, failedPending, unavailableFailed, capturedBlankPath),
+                    ),
+                    onSelectFilter = {},
+                    onEventClick = {},
+                )
+            }
+        }
+
+        val list = composeTestRule.onNode(hasScrollToNodeAction())
+
+        list.performScrollToNode(hasText("Foto tersedia"))
+        composeTestRule.onNodeWithText("Foto tersedia").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Telegram terkirim").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("Foto gagal"))
+        composeTestRule.onNodeWithText("Foto gagal").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Menunggu Telegram").assertIsDisplayed()
+
+        list.performScrollToNode(hasText("Telegram gagal"))
+        composeTestRule.onNodeWithText("Telegram gagal").assertIsDisplayed()
+
+        list.performScrollToIndex(3)
+        composeTestRule.onNode(
+            hasText("6 percobaan autentikasi gagal", substring = true) and hasText("Foto tidak tersedia"),
+        ).assertIsDisplayed()
     }
 }

@@ -27,9 +27,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +58,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.xguard.app.R
@@ -73,6 +78,8 @@ fun SettingsScreen(
     onRetentionDaysSelected: (Int) -> Unit,
     onLocationToggled: (Boolean) -> Unit,
     onRequestLocationPermission: () -> Unit,
+    onCameraToggled: (Boolean) -> Unit,
+    onRequestCameraPermission: () -> Unit,
     onAlarmToggled: (Boolean) -> Unit,
     onSelectAlarmSound: () -> Unit,
     onTestAlarm: () -> Unit,
@@ -80,9 +87,12 @@ fun SettingsScreen(
     onRequestNotificationPermission: () -> Unit,
     onTelegramToggled: (Boolean) -> Unit,
     onTelegramConfigSaved: (String?, String?) -> Unit,
+    onDetectTelegramChatId: (String) -> Unit,
+    onTestTelegram: () -> Unit,
     onDeleteAllConfirmed: () -> Unit,
     onRefreshReadiness: () -> Unit,
     modifier: Modifier = Modifier,
+    onResetTelegramDialogState: () -> Unit = {},
     onOpenLockScreenSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -94,6 +104,14 @@ fun SettingsScreen(
     var showTelegramConfigDialog by remember { mutableStateOf(false) }
     var draftBotToken by remember { mutableStateOf("") }
     var draftChatId by remember { mutableStateOf("") }
+    var showBotToken by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showTelegramConfigDialog, state.detectedTelegramChatId) {
+        val detected = state.detectedTelegramChatId?.takeIf { it.isNotBlank() }
+        if (showTelegramConfigDialog && detected != null) {
+            draftChatId = detected
+        }
+    }
 
     LifecycleResumeEffect(Unit) {
         onRefreshReadiness()
@@ -168,12 +186,19 @@ fun SettingsScreen(
 
     if (showTelegramConfigDialog) {
         AlertDialog(
-            onDismissRequest = { showTelegramConfigDialog = false },
+            onDismissRequest = {
+                showTelegramConfigDialog = false
+                showBotToken = false
+                onResetTelegramDialogState()
+            },
             title = {
                 Text(text = stringResource(R.string.settings_telegram_config_dialog_title))
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = stringResource(R.string.settings_telegram_config_dialog_body),
                         style = MaterialTheme.typography.bodySmall,
@@ -185,18 +210,75 @@ fun SettingsScreen(
                         label = {
                             Text(text = stringResource(R.string.settings_telegram_bot_token_label))
                         },
+                        supportingText = {
+                            Text(text = stringResource(R.string.settings_telegram_bot_token_hint))
+                        },
                         singleLine = true,
+                        visualTransformation = if (showBotToken) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showBotToken = !showBotToken },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (showBotToken) {
+                                        XGuardIcons.VisibilityOff
+                                    } else {
+                                        XGuardIcons.Visibility
+                                    },
+                                    contentDescription = stringResource(
+                                        if (showBotToken) {
+                                            R.string.settings_telegram_bot_token_hide_cd
+                                        } else {
+                                            R.string.settings_telegram_bot_token_show_cd
+                                        },
+                                    ),
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
                             imeAction = ImeAction.Next,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedButton(
+                        onClick = { onDetectTelegramChatId(draftBotToken) },
+                        enabled = !state.isDetectingTelegramChatId,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        if (state.isDetectingTelegramChatId) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                        Text(text = stringResource(R.string.settings_telegram_action_detect_chat_id))
+                    }
+                    val detectError = state.telegramDetectError
+                    if (!detectError.isNullOrBlank()) {
+                        Text(
+                            text = detectError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     OutlinedTextField(
                         value = draftChatId,
                         onValueChange = { draftChatId = it },
                         label = {
                             Text(text = stringResource(R.string.settings_telegram_chat_id_label))
+                        },
+                        supportingText = {
+                            Text(text = stringResource(R.string.settings_telegram_chat_id_hint))
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -211,6 +293,8 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         showTelegramConfigDialog = false
+                        showBotToken = false
+                        onResetTelegramDialogState()
                         onTelegramConfigSaved(
                             draftBotToken.trim().ifEmpty { null },
                             draftChatId.trim().ifEmpty { null },
@@ -223,7 +307,11 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showTelegramConfigDialog = false },
+                    onClick = {
+                        showTelegramConfigDialog = false
+                        showBotToken = false
+                        onResetTelegramDialogState()
+                    },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
                     Text(text = stringResource(R.string.settings_telegram_config_cancel))
@@ -267,9 +355,14 @@ fun SettingsScreen(
                 locationEnabled = state.locationEnabled,
                 hasAnyLocationPermission = state.hasAnyLocationPermission,
                 hasFineLocationPermission = state.hasFineLocationPermission,
+                cameraEnabled = state.cameraEnabled,
+                hasCameraPermission = state.hasCameraPermission,
+                hasFrontCamera = state.hasFrontCamera,
                 onRetentionDaysSelected = onRetentionDaysSelected,
                 onLocationToggled = onLocationToggled,
                 onRequestLocationPermission = onRequestLocationPermission,
+                onCameraToggled = onCameraToggled,
+                onRequestCameraPermission = onRequestCameraPermission,
             )
 
             AlertsSettingsSection(
@@ -284,8 +377,11 @@ fun SettingsScreen(
                 onOpenTelegramConfigDialog = {
                     draftBotToken = state.telegramBotToken.orEmpty()
                     draftChatId = state.telegramChatId.orEmpty()
+                    showBotToken = false
+                    onResetTelegramDialogState()
                     showTelegramConfigDialog = true
                 },
+                onTestTelegram = onTestTelegram,
             )
 
             PrivacySettingsSection(
@@ -499,9 +595,14 @@ private fun EvidenceSettingsSection(
     locationEnabled: Boolean,
     hasAnyLocationPermission: Boolean,
     hasFineLocationPermission: Boolean,
+    cameraEnabled: Boolean,
+    hasCameraPermission: Boolean,
+    hasFrontCamera: Boolean,
     onRetentionDaysSelected: (Int) -> Unit,
     onLocationToggled: (Boolean) -> Unit,
     onRequestLocationPermission: () -> Unit,
+    onCameraToggled: (Boolean) -> Unit,
+    onRequestCameraPermission: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
 
@@ -602,10 +703,69 @@ private fun EvidenceSettingsSection(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SettingsPlaceholderRow(
-                title = stringResource(R.string.settings_p1_camera_title),
-                subtitle = stringResource(R.string.settings_p1_coming_soon),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_camera_toggle_title),
+                    description = stringResource(R.string.settings_camera_toggle_body),
+                    checked = cameraEnabled,
+                    onCheckedChange = onCameraToggled,
+                )
+
+                val cameraStatusText = when {
+                    !hasFrontCamera ->
+                        stringResource(R.string.settings_camera_front_unavailable)
+                    hasCameraPermission ->
+                        stringResource(R.string.settings_camera_permission_granted)
+                    else ->
+                        stringResource(R.string.settings_camera_permission_denied)
+                }
+                val cameraStatusColor = when {
+                    !hasFrontCamera -> statusColors.attentionRequired
+                    hasCameraPermission -> statusColors.armed
+                    cameraEnabled -> statusColors.attentionRequired
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = XGuardIcons.Camera,
+                            contentDescription = null,
+                            tint = cameraStatusColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = cameraStatusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cameraStatusColor,
+                        )
+                    }
+                    if (cameraEnabled && !hasCameraPermission && hasFrontCamera) {
+                        TextButton(
+                            onClick = onRequestCameraPermission,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.readiness_action_allow))
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_camera_privacy_disclosure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
     }
 }
 
@@ -620,6 +780,7 @@ private fun AlertsSettingsSection(
     onRequestNotificationPermission: () -> Unit,
     onTelegramToggled: (Boolean) -> Unit,
     onOpenTelegramConfigDialog: () -> Unit,
+    onTestTelegram: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
 
@@ -697,17 +858,44 @@ private fun AlertsSettingsSection(
                 onCheckedChange = onTelegramToggled,
             )
 
-            val telegramSubtitle = state.telegramChatId
-                ?.takeIf { it.isNotBlank() && !state.telegramBotToken.isNullOrBlank() }
-                ?.let { chatId ->
-                    stringResource(R.string.settings_telegram_config_configured, chatId)
-                }
-                ?: stringResource(R.string.settings_telegram_config_not_set)
+            val isTelegramConfigured = !state.telegramBotToken.isNullOrBlank() &&
+                !state.telegramChatId.isNullOrBlank()
+            val telegramSubtitle = if (isTelegramConfigured) {
+                stringResource(
+                    R.string.settings_telegram_config_configured,
+                    state.telegramChatId.orEmpty().trim(),
+                )
+            } else {
+                stringResource(R.string.settings_telegram_config_not_set)
+            }
 
             SettingsNavigationRow(
                 title = stringResource(R.string.settings_telegram_config_title),
                 subtitle = telegramSubtitle,
                 onClick = onOpenTelegramConfigDialog,
+            )
+
+            OutlinedButton(
+                onClick = onTestTelegram,
+                enabled = isTelegramConfigured && !state.isTestingTelegram,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                if (state.isTestingTelegram) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(text = stringResource(R.string.settings_telegram_action_test))
+            }
+
+            TelegramFeedbackBanner(
+                feedback = state.feedback,
+                errorMessage = state.telegramTestErrorMessage,
             )
 
             Text(
@@ -913,25 +1101,38 @@ private fun SettingsStatusRow(
 }
 
 @Composable
-private fun SettingsPlaceholderRow(
-    title: String,
-    subtitle: String,
+private fun TelegramFeedbackBanner(
+    feedback: SettingsFeedback,
+    errorMessage: String?,
 ) {
-    Column(
+    val statusColors = LocalXGuardStatusColors.current
+    val (message, containerColor, textColor) = when (feedback) {
+        SettingsFeedback.TEST_TELEGRAM_SENT -> Triple(
+            stringResource(R.string.settings_feedback_test_telegram_sent),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        SettingsFeedback.TELEGRAM_TEST_FAILED -> Triple(
+            errorMessage?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.settings_feedback_test_telegram_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        else -> return
+    }
+
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = textColor,
+            modifier = Modifier.padding(16.dp),
         )
     }
 }
@@ -940,7 +1141,10 @@ private fun SettingsPlaceholderRow(
 private fun SettingsFeedbackBanner(feedback: SettingsFeedback) {
     val statusColors = LocalXGuardStatusColors.current
     val (message, containerColor, textColor) = when (feedback) {
-        SettingsFeedback.NONE -> return
+        SettingsFeedback.NONE,
+        SettingsFeedback.TEST_TELEGRAM_SENT,
+        SettingsFeedback.TELEGRAM_TEST_FAILED,
+        -> return
         SettingsFeedback.TEST_ALARM_SENT -> Triple(
             stringResource(R.string.onboarding_feedback_test_sent),
             statusColors.armedContainer,

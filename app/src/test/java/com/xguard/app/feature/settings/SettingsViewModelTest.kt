@@ -24,14 +24,20 @@ import com.xguard.app.domain.model.TelegramAlertStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.domain.usecase.DeleteAllDataUseCase
+import com.xguard.app.domain.usecase.DetectTelegramChatIdUseCase
 import com.xguard.app.domain.usecase.RunRetentionCleanupUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
+import com.xguard.app.domain.usecase.TestTelegramAlertUseCase
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.camera.CameraPermissionChecker
 import com.xguard.app.service.location.LocationPermissionChecker
+import com.xguard.app.service.telegram.TelegramBotApiClient
 import com.xguard.app.testing.MainDispatcherRule
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import com.xguard.app.worker.maintenance.XGuardWorkerFactory
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -500,6 +506,210 @@ class SettingsViewModelTest {
             }
         }
 
+    @Test
+    fun `onCameraToggled true saves preference and emits RequestCameraPermission when permission missing`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, cameraEnabled = false),
+            )
+            val cameraChecker = FakeCameraPermissionChecker(hasPermission = false, hasFront = true)
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                cameraPermissionChecker = cameraChecker,
+            )
+
+            viewModel.effects.test {
+                viewModel.onCameraToggled(true)
+                advanceUntilIdle()
+
+                assertTrue(settingsRepo.current.cameraEnabled)
+                assertEquals(SettingsEffect.RequestCameraPermission, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onCameraToggled true saves preference without emitting RequestCameraPermission when permission granted`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, cameraEnabled = false),
+            )
+            val cameraChecker = FakeCameraPermissionChecker(hasPermission = true, hasFront = true)
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                cameraPermissionChecker = cameraChecker,
+            )
+
+            viewModel.effects.test {
+                viewModel.onCameraToggled(true)
+                advanceUntilIdle()
+
+                assertTrue(settingsRepo.current.cameraEnabled)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onCameraToggled false disables camera without requesting permission`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, cameraEnabled = true),
+            )
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                cameraPermissionChecker = FakeCameraPermissionChecker(hasPermission = false, hasFront = true),
+            )
+
+            viewModel.effects.test {
+                viewModel.onCameraToggled(false)
+                advanceUntilIdle()
+
+                assertFalse(settingsRepo.current.cameraEnabled)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onRequestCameraPermission emits RequestCameraPermission and refreshReadiness updates camera state`() =
+        runTest(mainRule.dispatcher) {
+            val cameraChecker = FakeCameraPermissionChecker(hasPermission = false, hasFront = false)
+            val viewModel = createViewModel(cameraPermissionChecker = cameraChecker)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val initial = expectMostRecentItem()
+                assertFalse(initial.hasCameraPermission)
+                assertFalse(initial.hasFrontCamera)
+
+                cameraChecker.hasFront = true
+                cameraChecker.hasPermission = true
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+
+                val updated = expectMostRecentItem()
+                assertTrue(updated.hasFrontCamera)
+                assertTrue(updated.hasCameraPermission)
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            viewModel.effects.test {
+                viewModel.onRequestCameraPermission()
+                assertEquals(SettingsEffect.RequestCameraPermission, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `detectTelegramChatId populates detectedTelegramChatId on success and clears on reset`() =
+        runTest(mainRule.dispatcher) {
+            val apiClient = FakeTelegramBotApiClient(detectResult = Result.success("-100888777"))
+            val viewModel = createViewModel(telegramBotApiClient = apiClient)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.detectTelegramChatId("  123:TOKEN  ")
+                advanceUntilIdle()
+
+                val detectedState = expectMostRecentItem()
+                assertFalse(detectedState.isDetectingTelegramChatId)
+                assertEquals("-100888777", detectedState.detectedTelegramChatId)
+                assertNull(detectedState.telegramDetectError)
+                assertEquals(listOf("123:TOKEN"), apiClient.detectCalls)
+
+                viewModel.onTelegramDialogOpenedOrDismissed()
+                advanceUntilIdle()
+
+                val resetState = expectMostRecentItem()
+                assertNull(resetState.detectedTelegramChatId)
+                assertNull(resetState.telegramDetectError)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `detectTelegramChatId sets sanitized inline error on failure without leaking bot token`() =
+        runTest(mainRule.dispatcher) {
+            val apiClient = FakeTelegramBotApiClient(
+                detectResult = Result.failure(
+                    IllegalStateException("Kirim /start ke bot Telegram Anda terlebih dahulu (999:SECRET_TOKEN)"),
+                ),
+            )
+            val viewModel = createViewModel(telegramBotApiClient = apiClient)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.detectTelegramChatId("999:SECRET_TOKEN")
+                advanceUntilIdle()
+
+                val errorState = expectMostRecentItem()
+                assertFalse(errorState.isDetectingTelegramChatId)
+                assertNull(errorState.detectedTelegramChatId)
+                val errorText = errorState.telegramDetectError
+                assertNotNull(errorText)
+                assertTrue(errorText!!.contains("Kirim /start ke bot Telegram Anda terlebih dahulu"))
+                assertFalse(errorText.contains("999:SECRET_TOKEN"))
+                assertTrue(errorText.contains("[REDACTED]"))
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onTestTelegram emits TEST_TELEGRAM_SENT on success and sanitized TELEGRAM_TEST_FAILED on failure`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(
+                    onboardingCompleted = true,
+                    telegramEnabled = true,
+                    telegramBotToken = "555:SECRET_BOT",
+                    telegramChatId = "-100222",
+                ),
+            )
+            val apiClient = FakeTelegramBotApiClient(sendMessageResult = Result.success(Unit))
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                telegramBotApiClient = apiClient,
+            )
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.onTestTelegram()
+                advanceUntilIdle()
+
+                val sentState = expectMostRecentItem()
+                assertFalse(sentState.isTestingTelegram)
+                assertEquals(SettingsFeedback.TEST_TELEGRAM_SENT, sentState.feedback)
+                assertNull(sentState.telegramTestErrorMessage)
+                assertEquals(1, apiClient.sendMessageCalls.size)
+
+                apiClient.sendMessageResult = Result.failure(
+                    IOException("Timeout calling bot555:SECRET_BOT"),
+                )
+                viewModel.onTestTelegram()
+                advanceUntilIdle()
+
+                val failedState = expectMostRecentItem()
+                assertFalse(failedState.isTestingTelegram)
+                assertEquals(SettingsFeedback.TELEGRAM_TEST_FAILED, failedState.feedback)
+                val errMsg = failedState.telegramTestErrorMessage
+                assertNotNull(errMsg)
+                assertFalse(errMsg!!.contains("555:SECRET_BOT"))
+                assertTrue(errMsg.contains("[REDACTED]"))
+
+                viewModel.onTelegramConfigSaved("555:SECRET_BOT", "-100333")
+                advanceUntilIdle()
+                val clearedState = expectMostRecentItem()
+                assertEquals(SettingsFeedback.NONE, clearedState.feedback)
+                assertNull(clearedState.telegramTestErrorMessage)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         intrusionRepository: FakeIntrusionRepository = FakeIntrusionRepository(),
@@ -507,6 +717,8 @@ class SettingsViewModelTest {
         alarmService: FakeSecurityAlarmService = FakeSecurityAlarmService(),
         permissionChecker: NotificationPermissionChecker = NotificationPermissionChecker { true },
         locationPermissionChecker: LocationPermissionChecker = FakeLocationPermissionChecker(),
+        cameraPermissionChecker: CameraPermissionChecker = FakeCameraPermissionChecker(),
+        telegramBotApiClient: TelegramBotApiClient = FakeTelegramBotApiClient(),
         channelManager: NotificationChannelManager = NotificationChannelManager(app),
     ): SettingsViewModel {
         val cleanupUseCase = RunRetentionCleanupUseCase(
@@ -537,12 +749,48 @@ class SettingsViewModelTest {
                 notificationPermissionChecker = permissionChecker,
                 securityAlarmService = alarmService,
             ),
+            detectTelegramChatIdUseCase = DetectTelegramChatIdUseCase(apiClient = telegramBotApiClient),
+            testTelegramAlertUseCase = TestTelegramAlertUseCase(apiClient = telegramBotApiClient),
             notificationChannelManager = channelManager,
             retentionScheduler = RetentionScheduler(workManager),
             deviceAdminController = adminController,
             notificationPermissionChecker = permissionChecker,
             locationPermissionChecker = locationPermissionChecker,
+            cameraPermissionChecker = cameraPermissionChecker,
         )
+    }
+
+    private class FakeCameraPermissionChecker(
+        var hasPermission: Boolean = false,
+        var hasFront: Boolean = true,
+    ) : CameraPermissionChecker {
+        override fun hasCameraPermission(): Boolean = hasPermission
+        override fun hasFrontCamera(): Boolean = hasFront
+    }
+
+    private class FakeTelegramBotApiClient(
+        var sendMessageResult: Result<Unit> = Result.success(Unit),
+        var detectResult: Result<String> = Result.success("123456"),
+    ) : TelegramBotApiClient {
+        val detectCalls = mutableListOf<String>()
+        val sendMessageCalls = mutableListOf<Triple<String, String, String>>()
+
+        override suspend fun sendMessage(botToken: String, chatId: String, text: String): Result<Unit> {
+            sendMessageCalls.add(Triple(botToken, chatId, text))
+            return sendMessageResult
+        }
+
+        override suspend fun sendPhoto(
+            botToken: String,
+            chatId: String,
+            photoFile: File,
+            caption: String,
+        ): Result<Unit> = Result.success(Unit)
+
+        override suspend fun detectLatestChatId(botToken: String): Result<String> {
+            detectCalls.add(botToken)
+            return detectResult
+        }
     }
 
     private class FakeLocationPermissionChecker(

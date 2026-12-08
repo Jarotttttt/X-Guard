@@ -32,12 +32,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EventDetailViewModelTest {
 
     @get:Rule
     val mainRule = MainDispatcherRule()
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun `observes event by id and loads associated evidence files`() =
@@ -278,7 +282,9 @@ class EventDetailViewModelTest {
 
                 viewModel.onSendTelegramAlert()
                 advanceUntilIdle()
-                assertEquals(TelegramAlertStatus.SENT, expectMostRecentItem().event?.telegramStatus)
+                val sentState = expectMostRecentItem()
+                assertEquals(TelegramAlertStatus.SENT, sentState.event?.telegramStatus)
+                assertEquals(EventDetailTelegramFeedback.SENT, sentState.telegramFeedback)
 
                 apiClient.sendMessageResult = Result.failure(IOException("offline"))
                 viewModel.effects.test {
@@ -287,7 +293,56 @@ class EventDetailViewModelTest {
                     assertEquals(EventDetailEffect.ShowTelegramError, awaitItem())
                     cancelAndIgnoreRemainingEvents()
                 }
-                assertEquals(TelegramAlertStatus.FAILED, expectMostRecentItem().event?.telegramStatus)
+                val failedState = expectMostRecentItem()
+                assertEquals(TelegramAlertStatus.FAILED, failedState.event?.telegramStatus)
+                assertEquals(EventDetailTelegramFeedback.FAILED, failedState.telegramFeedback)
+                assertTrue(repo.deletedEventIds.isEmpty())
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onSendTelegramAlert attaches local photo file via sendPhoto when photoPath exists`() =
+        runTest(mainRule.dispatcher) {
+            val photoFile = tempFolder.newFile("intruder_test.jpg").apply {
+                writeBytes(byteArrayOf(1, 2, 3, 4))
+            }
+            val event = IntrusionEvent(
+                id = "evt-tg-photo",
+                timestamp = 1_765_100_000_000L,
+                failedAttempts = 3,
+                photoPath = photoFile.absolutePath,
+                photoStatus = PhotoStatus.CAPTURED,
+                alarmStatus = AlarmStatus.TRIGGERED,
+                telegramStatus = TelegramAlertStatus.FAILED,
+            )
+            val repo = FakeIntrusionRepository(events = listOf(event))
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(
+                    telegramEnabled = true,
+                    telegramBotToken = "123:ABC",
+                    telegramChatId = "-100111",
+                ),
+            )
+            val apiClient = FakeTelegramBotApiClient()
+            val viewModel = createViewModel(
+                eventId = "evt-tg-photo",
+                repository = repo,
+                settingsRepository = settingsRepo,
+                apiClient = apiClient,
+            )
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.onSendTelegramAlert()
+                advanceUntilIdle()
+
+                val state = expectMostRecentItem()
+                assertEquals(TelegramAlertStatus.SENT, state.event?.telegramStatus)
+                assertEquals(EventDetailTelegramFeedback.SENT, state.telegramFeedback)
+                assertEquals(listOf(photoFile.absolutePath), apiClient.sentPhotoPaths)
                 assertTrue(repo.deletedEventIds.isEmpty())
 
                 cancelAndIgnoreRemainingEvents()
@@ -318,6 +373,8 @@ class EventDetailViewModelTest {
     private class FakeTelegramBotApiClient(
         var sendMessageResult: Result<Unit> = Result.success(Unit),
     ) : TelegramBotApiClient {
+        val sentPhotoPaths = mutableListOf<String>()
+
         override suspend fun sendMessage(botToken: String, chatId: String, text: String): Result<Unit> =
             sendMessageResult
 
@@ -326,7 +383,10 @@ class EventDetailViewModelTest {
             chatId: String,
             photoFile: File,
             caption: String,
-        ): Result<Unit> = sendMessageResult
+        ): Result<Unit> {
+            sentPhotoPaths.add(photoFile.absolutePath)
+            return sendMessageResult
+        }
 
         override suspend fun detectLatestChatId(botToken: String): Result<String> = Result.success("999")
     }
