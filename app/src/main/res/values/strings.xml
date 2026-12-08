@@ -13,6 +13,7 @@
     </plurals>
     <string name="notification_alarm_test_title">Uji Alarm Keamanan X-Guard</string>
     <string name="notification_alarm_test_body">Ini adalah notifikasi uji untuk memastikan saluran alarm keamanan X-Guard berfungsi.</string>
+    <string name="notification_alarm_action_stop">Matikan Alarm</string>
 
     <!-- Device Admin -->
     <string name="device_admin_activation_explanation">X-Guard hanya meminta izin WATCH_LOGIN untuk mendeteksi percobaan autentikasi layar kunci yang gagal. Data disimpan secara lokal di perangkat ini.</string>
@@ -251,6 +252,11 @@
     <string name="alarm_sound_10_title">10. Sirine Hi-Lo Eropa</string>
     <string name="alarm_sound_10_desc">Sirine dua nada tinggi-rendah yang jernih dan tegas</string>
     <string name="settings_action_test_alarm">Uji Alarm</string>
+    <string name="settings_action_stop_alarm">Matikan Alarm</string>
+    <string name="settings_alarm_duration_title">Durasi Bunyi Alarm</string>
+    <string name="settings_alarm_duration_body">Alarm berbunyi keras dan berulang hingga durasi selesai, kunci layar dibuka, atau dimatikan manual.</string>
+    <string name="settings_alarm_duration_minutes">%1$d Mnt</string>
+    <string name="settings_alarm_duration_continuous">Terus</string>
     <string name="settings_action_channel_settings">Pengaturan Saluran Notifikasi</string>
     <string name="settings_notification_permission_title">Izin Notifikasi</string>
     <string name="settings_action_request_notification">Izinkan Notifikasi</string>

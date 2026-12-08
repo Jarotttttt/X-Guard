@@ -12,6 +12,7 @@ interface SettingsRepository {
     suspend fun setAttemptThreshold(threshold: Int): Result<Unit>
     suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit>
     suspend fun updateAlarmSound(soundUri: String?): Result<Int>
+    suspend fun setAlarmDurationMinutes(minutes: Int): Result<Unit> = Result.success(Unit)
     suspend fun setRetentionDays(days: Int): Result<Unit>
     suspend fun setLocationEnabled(enabled: Boolean): Result<Unit>
     suspend fun setCameraEnabled(enabled: Boolean): Result<Unit>

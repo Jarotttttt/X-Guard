@@ -83,6 +83,12 @@ class SettingsRepositoryImpl(
                 ?: (DEFAULT_ALARM_CHANNEL_VERSION + 1)
         }
 
+    override suspend fun setAlarmDurationMinutes(minutes: Int): Result<Unit> =
+        editPreferences { prefs ->
+            prefs[PreferencesKeys.ALARM_DURATION_MINUTES] =
+                SecuritySettings.normalizeAlarmDurationMinutes(minutes)
+        }
+
     override suspend fun setRetentionDays(days: Int): Result<Unit> =
         editPreferences { prefs ->
             prefs[PreferencesKeys.RETENTION_DAYS] = SecuritySettings.normalizeRetentionDays(days)
@@ -194,6 +200,10 @@ class SettingsRepositoryImpl(
             alarmSoundUri = this[PreferencesKeys.ALARM_SOUND_URI],
             alarmChannelVersion = (this[PreferencesKeys.ALARM_CHANNEL_VERSION] ?: DEFAULT_ALARM_CHANNEL_VERSION)
                 .coerceAtLeast(DEFAULT_ALARM_CHANNEL_VERSION),
+            alarmDurationMinutes = SecuritySettings.normalizeAlarmDurationMinutes(
+                this[PreferencesKeys.ALARM_DURATION_MINUTES]
+                    ?: SecuritySettings.DEFAULT_ALARM_DURATION_MINUTES,
+            ),
             retentionDays = SecuritySettings.normalizeRetentionDays(
                 this[PreferencesKeys.RETENTION_DAYS] ?: SecuritySettings.DEFAULT_RETENTION_DAYS,
             ),

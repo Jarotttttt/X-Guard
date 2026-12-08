@@ -14,6 +14,8 @@ import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.domain.usecase.TestTelegramAlertUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.alarm.AlarmAudioController
+import com.xguard.app.service.alarm.SecurityAlarmService
 import com.xguard.app.service.camera.CameraPermissionChecker
 import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.worker.maintenance.RetentionScheduler
@@ -51,6 +53,8 @@ class SettingsViewModel(
     private val notificationPermissionChecker: NotificationPermissionChecker,
     private val locationPermissionChecker: LocationPermissionChecker,
     private val cameraPermissionChecker: CameraPermissionChecker,
+    private val securityAlarmService: SecurityAlarmService? = null,
+    private val alarmAudioController: AlarmAudioController? = null,
 ) : ViewModel() {
 
     private val permissionReadinessState = MutableStateFlow(readPermissionAndReadinessState())
@@ -61,42 +65,51 @@ class SettingsViewModel(
     private val _effects = Channel<SettingsEffect>(Channel.BUFFERED)
     val effects: Flow<SettingsEffect> = _effects.receiveAsFlow()
 
+    private val alarmRingingFlow: Flow<Boolean> =
+        alarmAudioController?.isPlaying ?: MutableStateFlow(false)
+
     val uiState: StateFlow<SettingsUiState> = combine(
-        settingsRepository.settings,
-        permissionReadinessState,
-        actionFlagsState,
-        telegramTransientState,
-        feedbackState,
-    ) { settings, permissionReadiness, flags, telegramTransient, feedback ->
-        SettingsUiState(
-            protectionEnabled = settings.protectionEnabled,
-            attemptThreshold = settings.attemptThreshold,
-            retentionDays = settings.retentionDays,
-            locationEnabled = settings.locationEnabled,
-            hasAnyLocationPermission = permissionReadiness.hasAnyLocationPermission,
-            hasFineLocationPermission = permissionReadiness.hasFineLocationPermission,
-            hasBackgroundLocationPermission = permissionReadiness.hasBackgroundLocationPermission,
-            alarmEnabled = settings.alarmEnabled,
-            alarmSoundUri = settings.alarmSoundUri,
-            alarmChannelVersion = settings.alarmChannelVersion,
-            cameraEnabled = settings.cameraEnabled,
-            cameraCaptureMode = settings.cameraCaptureMode,
-            hasCameraPermission = permissionReadiness.hasCameraPermission,
-            hasFrontCamera = permissionReadiness.hasFrontCamera,
-            hasBackCamera = permissionReadiness.hasBackCamera,
-            telegramEnabled = settings.telegramEnabled,
-            telegramBotToken = settings.telegramBotToken,
-            telegramChatId = settings.telegramChatId,
-            isDetectingTelegramChatId = flags.isDetectingTelegramChatId,
-            detectedTelegramChatId = telegramTransient.detectedTelegramChatId,
-            telegramDetectError = telegramTransient.telegramDetectError,
-            isTestingTelegram = flags.isTestingTelegram,
-            telegramTestErrorMessage = telegramTransient.telegramTestErrorMessage,
-            readiness = permissionReadiness.readiness,
-            isDeletingAll = flags.isDeletingAll,
-            isTestingAlarm = flags.isTestingAlarm,
-            feedback = feedback,
-        )
+        combine(
+            settingsRepository.settings,
+            permissionReadinessState,
+            actionFlagsState,
+            telegramTransientState,
+            feedbackState,
+        ) { settings, permissionReadiness, flags, telegramTransient, feedback ->
+            SettingsUiState(
+                protectionEnabled = settings.protectionEnabled,
+                attemptThreshold = settings.attemptThreshold,
+                retentionDays = settings.retentionDays,
+                locationEnabled = settings.locationEnabled,
+                hasAnyLocationPermission = permissionReadiness.hasAnyLocationPermission,
+                hasFineLocationPermission = permissionReadiness.hasFineLocationPermission,
+                hasBackgroundLocationPermission = permissionReadiness.hasBackgroundLocationPermission,
+                alarmEnabled = settings.alarmEnabled,
+                alarmSoundUri = settings.alarmSoundUri,
+                alarmChannelVersion = settings.alarmChannelVersion,
+                alarmDurationMinutes = settings.alarmDurationMinutes,
+                cameraEnabled = settings.cameraEnabled,
+                cameraCaptureMode = settings.cameraCaptureMode,
+                hasCameraPermission = permissionReadiness.hasCameraPermission,
+                hasFrontCamera = permissionReadiness.hasFrontCamera,
+                hasBackCamera = permissionReadiness.hasBackCamera,
+                telegramEnabled = settings.telegramEnabled,
+                telegramBotToken = settings.telegramBotToken,
+                telegramChatId = settings.telegramChatId,
+                isDetectingTelegramChatId = flags.isDetectingTelegramChatId,
+                detectedTelegramChatId = telegramTransient.detectedTelegramChatId,
+                telegramDetectError = telegramTransient.telegramDetectError,
+                isTestingTelegram = flags.isTestingTelegram,
+                telegramTestErrorMessage = telegramTransient.telegramTestErrorMessage,
+                readiness = permissionReadiness.readiness,
+                isDeletingAll = flags.isDeletingAll,
+                isTestingAlarm = flags.isTestingAlarm,
+                feedback = feedback,
+            )
+        },
+        alarmRingingFlow,
+    ) { state, isAlarmRinging ->
+        state.copy(isAlarmRinging = isAlarmRinging)
     }
         .catch { throwable ->
             if (throwable is CancellationException) throw throwable
@@ -350,11 +363,30 @@ class SettingsViewModel(
         viewModelScope.launch {
             val result = settingsRepository.setAlarmEnabled(enabled)
             if (result.isSuccess) {
+                if (!enabled) {
+                    securityAlarmService?.cancelAllAlarms()
+                }
                 clearFeedback()
             } else {
                 setSaveFailedFeedback()
             }
         }
+    }
+
+    fun onAlarmDurationSelected(minutes: Int) {
+        viewModelScope.launch {
+            val normalized = SecuritySettings.normalizeAlarmDurationMinutes(minutes)
+            val result = settingsRepository.setAlarmDurationMinutes(normalized)
+            if (result.isSuccess) {
+                clearFeedback()
+            } else {
+                setSaveFailedFeedback()
+            }
+        }
+    }
+
+    fun onStopAlarm() {
+        securityAlarmService?.cancelAllAlarms()
     }
 
     fun onSelectAlarmSound() {

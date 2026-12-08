@@ -44,6 +44,8 @@ import com.xguard.app.feature.onboarding.OnboardingViewModel
 import com.xguard.app.feature.settings.SettingsViewModel
 import com.xguard.app.service.admin.AndroidDeviceAdminController
 import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.alarm.AlarmAudioController
+import com.xguard.app.service.alarm.AndroidAlarmAudioController
 import com.xguard.app.service.alarm.AndroidSecurityAlarmService
 import com.xguard.app.service.alarm.SecurityAlarmService
 import com.xguard.app.service.camera.AndroidCameraPermissionChecker
@@ -127,11 +129,16 @@ class XGuardContainer(
         NotificationChannelManager(appContext)
     }
 
+    val alarmAudioController: AlarmAudioController by lazy {
+        AndroidAlarmAudioController(appContext)
+    }
+
     val securityAlarmService: SecurityAlarmService by lazy {
         AndroidSecurityAlarmService(
             context = appContext,
             channelManager = notificationChannelManager,
             permissionChecker = notificationPermissionChecker,
+            alarmAudioController = alarmAudioController,
         )
     }
 
@@ -224,6 +231,7 @@ class XGuardContainer(
             settingsRepository = settingsRepository,
             intrusionRepository = intrusionRepository,
             clock = clock,
+            securityAlarmService = securityAlarmService,
         )
     }
 
@@ -335,6 +343,8 @@ class XGuardContainer(
                     notificationPermissionChecker = notificationPermissionChecker,
                     locationPermissionChecker = locationPermissionChecker,
                     cameraPermissionChecker = cameraPermissionChecker,
+                    securityAlarmService = securityAlarmService,
+                    alarmAudioController = alarmAudioController,
                 )
             }
         }
