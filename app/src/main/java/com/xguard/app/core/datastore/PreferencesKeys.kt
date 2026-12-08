@@ -16,4 +16,7 @@ object PreferencesKeys {
     val SESSION_FAILED_ATTEMPTS = intPreferencesKey("session_failed_attempts")
     val SESSION_STARTED_AT = longPreferencesKey("session_started_at")
     val LAST_AUTH_SUCCESS_AT = longPreferencesKey("last_auth_success_at")
+    val LOCATION_ENABLED = booleanPreferencesKey("location_enabled")
+    val EMAIL_ENABLED = booleanPreferencesKey("email_enabled")
+    val EMAIL_RECIPIENT = stringPreferencesKey("email_recipient")
 }

@@ -12,6 +12,9 @@ interface SettingsRepository {
     suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit>
     suspend fun updateAlarmSound(soundUri: String?): Result<Int>
     suspend fun setRetentionDays(days: Int): Result<Unit>
+    suspend fun setLocationEnabled(enabled: Boolean): Result<Unit>
+    suspend fun setEmailEnabled(enabled: Boolean): Result<Unit>
+    suspend fun setEmailRecipient(recipient: String?): Result<Unit>
     suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit>
     suspend fun clearFailedSession(succeededAt: Long): Result<Unit>
     suspend fun resetAll(): Result<Unit>

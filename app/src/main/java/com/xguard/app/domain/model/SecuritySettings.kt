@@ -11,6 +11,9 @@ data class SecuritySettings(
     val sessionFailedAttempts: Int = 0,
     val sessionStartedAt: Long? = null,
     val lastAuthSuccessAt: Long? = null,
+    val locationEnabled: Boolean = false,
+    val emailEnabled: Boolean = false,
+    val emailRecipient: String? = null,
 ) {
     companion object {
         val ALLOWED_RETENTION_DAYS = setOf(7, 30, 90)

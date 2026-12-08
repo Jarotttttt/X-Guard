@@ -151,6 +151,18 @@ class EventDetailViewModelTest {
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = eventsFlow.map { it[id] }
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> = Result.success(Unit)
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updateEmailStatus(
+            id: String,
+            emailStatus: com.xguard.app.domain.model.EmailStatus,
+        ): Result<Unit> = Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
 

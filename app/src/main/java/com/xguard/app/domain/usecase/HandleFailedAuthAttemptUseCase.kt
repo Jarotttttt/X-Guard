@@ -11,8 +11,12 @@ import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.LocationCaptureService
+import com.xguard.app.service.location.LocationPermissionChecker
+import com.xguard.app.service.location.LocationSnapshot
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 class HandleFailedAuthAttemptUseCase(
     private val settingsRepository: SettingsRepository,
@@ -21,6 +25,8 @@ class HandleFailedAuthAttemptUseCase(
     private val notificationPermissionChecker: NotificationPermissionChecker,
     private val securityAlarmService: SecurityAlarmService,
     private val clock: Clock,
+    private val locationPermissionChecker: LocationPermissionChecker = DefaultDisabledLocationPermissionChecker,
+    private val locationCaptureService: LocationCaptureService = DefaultNoOpLocationCaptureService,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
     suspend operator fun invoke(): Result<IntrusionEvent?> = suspendRunCatching {
@@ -53,8 +59,14 @@ class HandleFailedAuthAttemptUseCase(
             !canPostNotifications -> AlarmStatus.PERMISSION_DENIED
             else -> AlarmStatus.FAILED
         }
+        val initialEmailStatus =
+            if (settings.emailEnabled && !settings.emailRecipient.isNullOrBlank()) {
+                EmailStatus.PENDING
+            } else {
+                EmailStatus.NOT_CONFIGURED
+            }
 
-        val event = IntrusionEvent(
+        var event = IntrusionEvent(
             id = idGenerator(),
             timestamp = now,
             failedAttempts = effectiveAttempts,
@@ -67,34 +79,135 @@ class HandleFailedAuthAttemptUseCase(
             photoPath = null,
             photoStatus = PhotoStatus.NOT_ENABLED,
             alarmStatus = initialAlarmStatus,
-            emailStatus = EmailStatus.NOT_CONFIGURED,
+            emailStatus = initialEmailStatus,
         )
 
-        // Write-first: persist event before attempting alarm delivery so evidence is never lost.
+        // Write-first: persist event before attempting alarm delivery or location capture so evidence is never lost.
         intrusionRepository.insertEvent(event).getOrThrow()
 
-        if (!settings.alarmEnabled || !canPostNotifications) {
-            return@suspendRunCatching event
+        if (settings.alarmEnabled && canPostNotifications) {
+            val alarmTriggered = try {
+                securityAlarmService.triggerSecurityAlarm(
+                    eventId = event.id,
+                    failedAttempts = effectiveAttempts,
+                    settings = settings,
+                ).isSuccess
+            } catch (cancellationException: CancellationException) {
+                throw cancellationException
+            } catch (_: Throwable) {
+                false
+            }
+
+            if (alarmTriggered &&
+                intrusionRepository.updateAlarmStatus(event.id, AlarmStatus.TRIGGERED).isSuccess
+            ) {
+                event = event.copy(alarmStatus = AlarmStatus.TRIGGERED)
+            }
         }
 
-        val alarmTriggered = try {
-            securityAlarmService.triggerSecurityAlarm(
+        if (settings.locationEnabled) {
+            event = captureAndUpdateLocation(event)
+        }
+
+        event
+    }
+
+    private suspend fun captureAndUpdateLocation(event: IntrusionEvent): IntrusionEvent {
+        if (!locationPermissionChecker.hasAnyLocationPermission()) {
+            val updated = safeUpdateLocation(
                 eventId = event.id,
-                failedAttempts = effectiveAttempts,
-                settings = settings,
-            ).isSuccess
+                latitude = null,
+                longitude = null,
+                accuracy = null,
+                locationTimestamp = null,
+                locationSource = LocationSnapshot.SOURCE_PERMISSION_DENIED,
+            )
+            return if (updated) {
+                event.copy(locationSource = LocationSnapshot.SOURCE_PERMISSION_DENIED)
+            } else {
+                event
+            }
+        }
+
+        val snapshot = try {
+            withTimeoutOrNull(LOCATION_CAPTURE_TIMEOUT_MILLIS) {
+                locationCaptureService.getLastKnownLocation()
+            }
         } catch (cancellationException: CancellationException) {
             throw cancellationException
         } catch (_: Throwable) {
-            false
+            null
         }
 
-        if (alarmTriggered &&
-            intrusionRepository.updateAlarmStatus(event.id, AlarmStatus.TRIGGERED).isSuccess
-        ) {
-            event.copy(alarmStatus = AlarmStatus.TRIGGERED)
+        return if (snapshot != null) {
+            val updated = safeUpdateLocation(
+                eventId = event.id,
+                latitude = snapshot.latitude,
+                longitude = snapshot.longitude,
+                accuracy = snapshot.accuracy,
+                locationTimestamp = snapshot.timestamp,
+                locationSource = snapshot.source,
+            )
+            if (updated) {
+                event.copy(
+                    latitude = snapshot.latitude,
+                    longitude = snapshot.longitude,
+                    locationAccuracy = snapshot.accuracy,
+                    locationTimestamp = snapshot.timestamp,
+                    locationSource = snapshot.source,
+                )
+            } else {
+                event
+            }
         } else {
-            event
+            val updated = safeUpdateLocation(
+                eventId = event.id,
+                latitude = null,
+                longitude = null,
+                accuracy = null,
+                locationTimestamp = null,
+                locationSource = LocationSnapshot.SOURCE_UNAVAILABLE,
+            )
+            if (updated) {
+                event.copy(locationSource = LocationSnapshot.SOURCE_UNAVAILABLE)
+            } else {
+                event
+            }
+        }
+    }
+
+    private suspend fun safeUpdateLocation(
+        eventId: String,
+        latitude: Double?,
+        longitude: Double?,
+        accuracy: Float?,
+        locationTimestamp: Long?,
+        locationSource: String?,
+    ): Boolean = try {
+        intrusionRepository.updateLocation(
+            id = eventId,
+            latitude = latitude,
+            longitude = longitude,
+            accuracy = accuracy,
+            locationTimestamp = locationTimestamp,
+            locationSource = locationSource,
+        ).isSuccess
+    } catch (cancellationException: CancellationException) {
+        throw cancellationException
+    } catch (_: Throwable) {
+        false
+    }
+
+    private companion object {
+        const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 2_000L
+
+        val DefaultDisabledLocationPermissionChecker = object : LocationPermissionChecker {
+            override fun hasAnyLocationPermission(): Boolean = false
+            override fun hasFineLocationPermission(): Boolean = false
+        }
+
+        val DefaultNoOpLocationCaptureService = object : LocationCaptureService {
+            override suspend fun getLastKnownLocation(): LocationSnapshot? = null
         }
     }
 }

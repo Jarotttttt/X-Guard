@@ -447,6 +447,27 @@ class SettingsViewModelTest {
             return Result.success(Unit)
         }
 
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
+            current = current.copy(locationEnabled = enabled)
+            flow.value = current
+            return Result.success(Unit)
+        }
+
+        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
+            current = current.copy(emailEnabled = enabled)
+            flow.value = current
+            return Result.success(Unit)
+        }
+
+        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> {
+            if (consumeWriteFailure()) return Result.failure(DataError.Local(message = "write failed"))
+            current = current.copy(emailRecipient = recipient?.trim()?.takeIf { it.isNotEmpty() })
+            flow.value = current
+            return Result.success(Unit)
+        }
+
         private fun consumeWriteFailure(): Boolean {
             if (!failNextWrite) return false
             failNextWrite = false
@@ -475,6 +496,18 @@ class SettingsViewModelTest {
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(null)
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> = Result.success(Unit)
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updateEmailStatus(
+            id: String,
+            emailStatus: com.xguard.app.domain.model.EmailStatus,
+        ): Result<Unit> = Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

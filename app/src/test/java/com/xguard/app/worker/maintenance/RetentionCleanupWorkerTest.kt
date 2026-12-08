@@ -199,6 +199,9 @@ class RetentionCleanupWorkerTest {
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun clearFailedSession(succeededAt: Long): Result<Unit> = Result.success(Unit)
@@ -220,6 +223,18 @@ class RetentionCleanupWorkerTest {
         override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(storedEvents[id])
         override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> = Result.success(Unit)
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun updateEmailStatus(
+            id: String,
+            emailStatus: com.xguard.app.domain.model.EmailStatus,
+        ): Result<Unit> = Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

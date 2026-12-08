@@ -444,6 +444,9 @@ class XGuardDeviceAdminReceiverTest {
         override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
         override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
         override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setLocationEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setEmailRecipient(recipient: String?): Result<Unit> = Result.success(Unit)
 
         override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
             if (recordDelayMillis > 0L) {
@@ -496,6 +499,36 @@ class XGuardDeviceAdminReceiverTest {
         override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> {
             storedEvents[id]?.let { existing ->
                 storedEvents[id] = existing.copy(alarmStatus = alarmStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateLocation(
+            id: String,
+            latitude: Double?,
+            longitude: Double?,
+            accuracy: Float?,
+            locationTimestamp: Long?,
+            locationSource: String?,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationAccuracy = accuracy,
+                    locationTimestamp = locationTimestamp,
+                    locationSource = locationSource,
+                )
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateEmailStatus(
+            id: String,
+            emailStatus: com.xguard.app.domain.model.EmailStatus,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(emailStatus = emailStatus)
             }
             return Result.success(Unit)
         }
