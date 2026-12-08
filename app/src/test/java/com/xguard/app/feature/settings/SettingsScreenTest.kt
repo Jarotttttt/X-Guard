@@ -77,17 +77,17 @@ class SettingsScreenTest {
 
         assertTrue(refreshCount >= 1)
         composeTestRule.onNodeWithText("Perlindungan").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Buka kunci perangkat minimal satu kali setelah restart", substring = true)
+        composeTestRule.onNodeWithText("Setelah restart, buka kunci HP 1x agar X-Guard aktif kembali.", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("minimal 4 digit atau 4 titik pola", substring = true)
+        composeTestRule.onNodeWithText("min. 4 digit/titik", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Bukti & Retensi").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Ambil Foto Kamera").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Izin kamera belum diberikan").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(
-            "Pengambilan foto latar belakang tunduk pada kebijakan Android dan menampilkan indikator privasi kamera sistem.",
+            "Foto latar belakang menampilkan indikator kamera sistem.",
         ).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Peringatan & Alarm").performScrollTo().assertIsDisplayed()
@@ -178,10 +178,10 @@ class SettingsScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Nonaktifkan Device Admin (Siapkan Uninstall)")
+        composeTestRule.onNodeWithText("Nonaktifkan Device Admin")
             .performScrollTo()
             .performClick()
-        composeTestRule.onNodeWithText("Nonaktifkan Device Administrator?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Nonaktifkan Device Admin?").assertIsDisplayed()
         composeTestRule.onNodeWithText("uninstall", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Nonaktifkan").performClick()
 
@@ -220,15 +220,15 @@ class SettingsScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Hapus Semua Data?").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Device Administrator juga akan dinonaktifkan", substring = true)
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Reset Aplikasi?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Device Admin dinonaktifkan", substring = true)
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Batal").performClick()
         assertFalse(deleteAllCalled)
 
-        composeTestRule.onNodeWithText("Hapus Semua Data").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Ya, Hapus Semua").performClick()
+        composeTestRule.onNodeWithText("Reset").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Ya, Reset").performClick()
         assertTrue(deleteAllCalled)
     }
 
@@ -278,7 +278,7 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Nada Alarm").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Pilih Nada Kustom dari Perangkat…").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Uji Alarm").performScrollTo().performClick()
-        composeTestRule.onNodeWithText("Pengaturan Saluran Notifikasi").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Saluran Notifikasi").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Izinkan Notifikasi").performScrollTo().performClick()
 
         assertTrue(soundClicked)
@@ -610,16 +610,16 @@ class SettingsScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Aktifkan Alert Telegram Otomatis").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Alert Telegram Otomatis").performScrollTo().performClick()
         assertEquals(true, telegramToggled)
 
         composeTestRule.onNodeWithText(
-            "Token bot dienkripsi dengan Android Keystore dan hanya dikirim langsung ke Telegram Bot API saat alert aktif.",
+            "Token dienkripsi lokal via Android Keystore.",
         ).performScrollTo().assertIsDisplayed()
 
         composeTestRule.onNodeWithText("Uji Kirim Telegram").performScrollTo().assertIsNotEnabled()
         composeTestRule.onNodeWithText("Belum dikonfigurasi").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
 
         composeTestRule.onNodeWithText("Simpan").assertIsDisplayed()
         composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("123:BOT_SECRET")
@@ -627,7 +627,7 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Simpan").performClick()
         assertEquals(listOf("123:BOT_SECRET" to "-10012345"), savedConfigs)
 
-        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Token Bot Telegram").performTextReplacement("   ")
         composeTestRule.onNodeWithText("Chat ID Telegram").performTextReplacement("   ")
         composeTestRule.onNodeWithText("Simpan").performClick()
@@ -674,7 +674,7 @@ class SettingsScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Bot terhubung • Chat ID: -100444")
+        composeTestRule.onNodeWithText("Terhubung • Chat ID: -100444")
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("123:HIDDEN_TOKEN").assertDoesNotExist()
@@ -690,7 +690,7 @@ class SettingsScreenTest {
         }
         composeTestRule.onNodeWithText("Uji kirim Telegram berhasil").performScrollTo().assertIsDisplayed()
 
-        composeTestRule.onNodeWithText("Konfigurasi Bot Telegram").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Bot Telegram").performScrollTo().performClick()
         composeTestRule.onNodeWithContentDescription("Tampilkan token bot").performClick()
         composeTestRule.onNodeWithContentDescription("Sembunyikan token bot").assertIsDisplayed()
         composeTestRule.onNodeWithText("123:HIDDEN_TOKEN").assertIsDisplayed()
