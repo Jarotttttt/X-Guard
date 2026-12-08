@@ -1,0 +1,462 @@
+package com.xguard.app.feature.event_detail
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.xguard.app.R
+import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EmailStatus
+import com.xguard.app.domain.model.EvidenceFile
+import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.ui.theme.LocalXGuardStatusColors
+import com.xguard.app.ui.theme.XGuardIcons
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EventDetailScreen(
+    state: EventDetailUiState,
+    onBack: () -> Unit,
+    onDeleteConfirmed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = false },
+            title = {
+                Text(text = stringResource(R.string.event_detail_delete_dialog_title))
+            },
+            text = {
+                Text(text = stringResource(R.string.event_detail_delete_dialog_body))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmation = false
+                        onDeleteConfirmed()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.event_detail_delete_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirmation = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.event_detail_delete_dialog_cancel))
+                }
+            },
+        )
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.event_detail_title),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = XGuardIcons.ArrowBack,
+                            contentDescription = stringResource(R.string.event_detail_back_content_description),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            when {
+                state.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(R.string.event_detail_loading),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                state.notFound || state.event == null -> {
+                    EventNotFoundContent(onBack = onBack)
+                }
+                else -> {
+                    EventDetailContent(
+                        event = state.event,
+                        evidenceFiles = state.evidenceFiles,
+                        isDeleting = state.isDeleting,
+                        onRequestDelete = { showDeleteConfirmation = true },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventDetailContent(
+    event: IntrusionEvent,
+    evidenceFiles: List<EvidenceFile>,
+    isDeleting: Boolean,
+    onRequestDelete: () -> Unit,
+) {
+    val statusColors = LocalXGuardStatusColors.current
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = 840.dp)
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        EventDetailSectionCard(
+            heading = stringResource(R.string.event_detail_summary_heading),
+        ) {
+            DetailRow(
+                label = stringResource(R.string.event_detail_timestamp_label),
+                value = formatDateTime(event.timestamp),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DetailRow(
+                label = stringResource(R.string.event_detail_failed_attempts_label),
+                value = pluralStringResource(
+                    R.plurals.dashboard_failed_attempts_count,
+                    event.failedAttempts,
+                    event.failedAttempts,
+                ),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DetailRow(
+                label = stringResource(R.string.event_detail_alarm_status_label),
+                value = alarmStatusLabel(event.alarmStatus),
+            )
+            Text(
+                text = stringResource(R.string.event_detail_neutral_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        val unlockedAt = event.unlockedAfterTimestamp
+        if (unlockedAt != null) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {},
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(
+                    containerColor = statusColors.breakInContainer,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(
+                        imageVector = XGuardIcons.Warning,
+                        contentDescription = null,
+                        tint = statusColors.onBreakIn,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.event_detail_break_in_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = statusColors.onBreakIn,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.event_detail_break_in_body,
+                                formatDateTime(unlockedAt),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = statusColors.onBreakIn,
+                        )
+                    }
+                }
+            }
+        }
+
+        EventDetailSectionCard(
+            heading = stringResource(R.string.event_detail_modules_heading),
+        ) {
+            DetailRow(
+                label = stringResource(R.string.event_detail_photo_label),
+                value = photoStatusLabel(event.photoStatus),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DetailRow(
+                label = stringResource(R.string.event_detail_location_label),
+                value = locationStatusLabel(event),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DetailRow(
+                label = stringResource(R.string.event_detail_email_label),
+                value = emailStatusLabel(event.emailStatus),
+            )
+        }
+
+        if (evidenceFiles.isNotEmpty()) {
+            EventDetailSectionCard(
+                heading = stringResource(R.string.event_detail_evidence_files_heading),
+                itemSpacing = 8.dp,
+            ) {
+                evidenceFiles.forEach { file ->
+                    Text(
+                        text = "${file.mimeType} • ${file.filePath}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = onRequestDelete,
+            enabled = !isDeleting,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Icon(
+                imageVector = XGuardIcons.Delete,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(20.dp),
+            )
+            Text(text = stringResource(R.string.event_detail_action_delete))
+        }
+    }
+}
+
+@Composable
+private fun EventNotFoundContent(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 840.dp)
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.event_detail_not_found_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.event_detail_not_found_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onBack,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.event_detail_back_content_description))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventDetailSectionCard(
+    heading: String,
+    itemSpacing: androidx.compose.ui.unit.Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
+        ) {
+            Text(
+                text = heading,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(
+    label: String,
+    value: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun alarmStatusLabel(status: AlarmStatus): String = when (status) {
+    AlarmStatus.TRIGGERED -> stringResource(R.string.dashboard_alarm_status_triggered)
+    AlarmStatus.DISABLED -> stringResource(R.string.dashboard_alarm_status_disabled)
+    AlarmStatus.PERMISSION_DENIED -> stringResource(R.string.dashboard_alarm_status_permission_denied)
+    AlarmStatus.FAILED -> stringResource(R.string.dashboard_alarm_status_failed)
+}
+
+@Composable
+private fun photoStatusLabel(status: PhotoStatus): String = when (status) {
+    PhotoStatus.NOT_ENABLED -> stringResource(R.string.event_detail_photo_not_enabled)
+    PhotoStatus.UNAVAILABLE -> stringResource(R.string.event_detail_photo_unavailable)
+    PhotoStatus.CAPTURED -> stringResource(R.string.event_detail_photo_captured)
+    PhotoStatus.FAILED -> stringResource(R.string.event_detail_photo_failed)
+}
+
+@Composable
+private fun locationStatusLabel(event: IntrusionEvent): String =
+    if (event.latitude != null && event.longitude != null) {
+        stringResource(R.string.event_detail_location_coordinates, event.latitude, event.longitude)
+    } else {
+        stringResource(R.string.event_detail_location_not_enabled)
+    }
+
+@Composable
+private fun emailStatusLabel(status: EmailStatus): String = when (status) {
+    EmailStatus.NOT_CONFIGURED -> stringResource(R.string.event_detail_email_not_configured)
+    EmailStatus.PENDING -> stringResource(R.string.event_detail_email_pending)
+    EmailStatus.SENT -> stringResource(R.string.event_detail_email_sent)
+    EmailStatus.FAILED -> stringResource(R.string.event_detail_email_failed)
+}
+
+private fun formatDateTime(millis: Long): String =
+    Instant.ofEpochMilli(millis)
+        .atZone(ZoneId.systemDefault())
+        .format(DATE_TIME_FORMATTER)
+
+private val INDONESIAN_LOCALE: Locale = Locale.forLanguageTag("id-ID")
+private val DATE_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", INDONESIAN_LOCALE)

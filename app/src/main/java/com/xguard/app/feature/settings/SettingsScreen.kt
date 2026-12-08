@@ -1,0 +1,868 @@
+package com.xguard.app.feature.settings
+
+import android.content.Context
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.net.toUri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.xguard.app.R
+import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.ui.theme.LocalXGuardStatusColors
+import com.xguard.app.ui.theme.XGuardIcons
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    state: SettingsUiState,
+    onProtectionToggled: (Boolean) -> Unit,
+    onThresholdChanged: (Int) -> Unit,
+    onActivateDeviceAdmin: () -> Unit,
+    onDeactivateDeviceAdmin: () -> Unit,
+    onRetentionDaysSelected: (Int) -> Unit,
+    onAlarmToggled: (Boolean) -> Unit,
+    onSelectAlarmSound: () -> Unit,
+    onTestAlarm: () -> Unit,
+    onOpenChannelSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onDeleteAllConfirmed: () -> Unit,
+    onRefreshReadiness: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenLockScreenSettings: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val resolvedOpenLockScreenSettings: () -> Unit =
+        onOpenLockScreenSettings ?: { openSecuritySettings(context) }
+
+    var showDeactivateAdminDialog by remember { mutableStateOf(false) }
+    var showDeleteAllDialog by remember { mutableStateOf(false) }
+
+    LifecycleResumeEffect(Unit) {
+        onRefreshReadiness()
+        onPauseOrDispose {}
+    }
+
+    if (showDeactivateAdminDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeactivateAdminDialog = false },
+            title = {
+                Text(text = stringResource(R.string.settings_admin_deactivate_dialog_title))
+            },
+            text = {
+                Text(text = stringResource(R.string.settings_admin_deactivate_dialog_body))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeactivateAdminDialog = false
+                        onDeactivateDeviceAdmin()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_admin_deactivate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeactivateAdminDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_admin_deactivate_cancel))
+                }
+            },
+        )
+    }
+
+    if (showDeleteAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllDialog = false },
+            title = {
+                Text(text = stringResource(R.string.settings_delete_all_dialog_title))
+            },
+            text = {
+                Text(text = stringResource(R.string.settings_delete_all_dialog_body))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAllDialog = false
+                        onDeleteAllConfirmed()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_delete_all_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAllDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(text = stringResource(R.string.settings_delete_all_cancel))
+                }
+            },
+        )
+    }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() },
+            )
+
+            SettingsFeedbackBanner(feedback = state.feedback)
+
+            ProtectionSettingsSection(
+                state = state,
+                onProtectionToggled = onProtectionToggled,
+                onThresholdChanged = onThresholdChanged,
+                onActivateDeviceAdmin = onActivateDeviceAdmin,
+                onRequestDeactivateAdmin = { showDeactivateAdminDialog = true },
+                onOpenLockScreenSettings = resolvedOpenLockScreenSettings,
+            )
+
+            EvidenceSettingsSection(
+                retentionDays = state.retentionDays,
+                onRetentionDaysSelected = onRetentionDaysSelected,
+            )
+
+            AlertsSettingsSection(
+                state = state,
+                alarmSoundLabel = resolveAlarmSoundLabel(context = context, soundUri = state.alarmSoundUri),
+                onAlarmToggled = onAlarmToggled,
+                onSelectAlarmSound = onSelectAlarmSound,
+                onTestAlarm = onTestAlarm,
+                onOpenChannelSettings = onOpenChannelSettings,
+                onRequestNotificationPermission = onRequestNotificationPermission,
+            )
+
+            PrivacySettingsSection(
+                isDeletingAll = state.isDeletingAll,
+                onRequestDeleteAll = { showDeleteAllDialog = true },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProtectionSettingsSection(
+    state: SettingsUiState,
+    onProtectionToggled: (Boolean) -> Unit,
+    onThresholdChanged: (Int) -> Unit,
+    onActivateDeviceAdmin: () -> Unit,
+    onRequestDeactivateAdmin: () -> Unit,
+    onOpenLockScreenSettings: () -> Unit,
+) {
+    val statusColors = LocalXGuardStatusColors.current
+
+    SettingsSectionCard(title = stringResource(R.string.settings_section_protection)) {
+        SettingsSwitchRow(
+                title = stringResource(R.string.settings_protection_toggle_title),
+                description = stringResource(R.string.settings_protection_toggle_body),
+                checked = state.protectionEnabled,
+                onCheckedChange = onProtectionToggled,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_threshold_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.settings_threshold_value,
+                            state.attemptThreshold,
+                            state.attemptThreshold,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val decreaseCd = stringResource(R.string.settings_threshold_decrease_cd)
+                        val increaseCd = stringResource(R.string.settings_threshold_increase_cd)
+                        OutlinedButton(
+                            onClick = {
+                                onThresholdChanged(
+                                    (state.attemptThreshold - 1).coerceAtLeast(SecuritySettings.MIN_THRESHOLD),
+                                )
+                            },
+                            enabled = state.attemptThreshold > SecuritySettings.MIN_THRESHOLD,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = decreaseCd },
+                        ) {
+                            Text(text = "−", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = state.attemptThreshold.toString(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onThresholdChanged(
+                                    (state.attemptThreshold + 1).coerceAtMost(SecuritySettings.MAX_THRESHOLD),
+                                )
+                            },
+                            enabled = state.attemptThreshold < SecuritySettings.MAX_THRESHOLD,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics { contentDescription = increaseCd },
+                        ) {
+                            Text(text = "+", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val adminStatusText = when {
+                    !state.readiness.isDeviceAdminSupported ->
+                        stringResource(R.string.readiness_status_unsupported)
+                    state.readiness.isDeviceAdminActive ->
+                        stringResource(R.string.readiness_status_active)
+                    else -> stringResource(R.string.readiness_status_inactive)
+                }
+                val adminStatusColor = when {
+                    !state.readiness.isDeviceAdminSupported -> MaterialTheme.colorScheme.error
+                    state.readiness.isDeviceAdminActive -> statusColors.armed
+                    else -> statusColors.attentionRequired
+                }
+
+                SettingsStatusRow(
+                    icon = XGuardIcons.Admin,
+                    title = stringResource(R.string.readiness_item_device_admin),
+                    status = adminStatusText,
+                    statusColor = adminStatusColor,
+                )
+
+                when {
+                    !state.readiness.isDeviceAdminSupported -> {
+                        Text(
+                            text = stringResource(R.string.dashboard_fix_admin_unsupported),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    state.readiness.isDeviceAdminActive -> {
+                        OutlinedButton(
+                            onClick = onRequestDeactivateAdmin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.settings_admin_deactivate_button))
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = onActivateDeviceAdmin,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(text = stringResource(R.string.onboarding_action_request_admin))
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingsStatusRow(
+                    icon = XGuardIcons.Lock,
+                    title = stringResource(R.string.readiness_item_lock_screen),
+                    status = if (state.readiness.isLockScreenSecure) {
+                        stringResource(R.string.readiness_status_lock_secure)
+                    } else {
+                        stringResource(R.string.readiness_status_lock_insecure)
+                    },
+                    statusColor = if (state.readiness.isLockScreenSecure) {
+                        statusColors.armed
+                    } else {
+                        statusColors.attentionRequired
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (!state.readiness.isLockScreenSecure) {
+                    TextButton(
+                        onClick = onOpenLockScreenSettings,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Text(text = stringResource(R.string.readiness_action_configure))
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.disclosure_section_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.disclosure_afu),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.disclosure_min_input),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.disclosure_non_biometric),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EvidenceSettingsSection(
+    retentionDays: Int,
+    onRetentionDaysSelected: (Int) -> Unit,
+) {
+    SettingsSectionCard(title = stringResource(R.string.settings_section_evidence)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_retention_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_retention_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val retentionOptions = listOf(
+                    7 to stringResource(R.string.settings_retention_7_days),
+                    30 to stringResource(R.string.settings_retention_30_days),
+                    90 to stringResource(R.string.settings_retention_90_days),
+                )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    retentionOptions.forEachIndexed { index, (days, label) ->
+                        SegmentedButton(
+                            selected = retentionDays == days,
+                            onClick = { onRetentionDaysSelected(days) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = retentionOptions.size,
+                            ),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(text = label)
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SettingsPlaceholderRow(
+                title = stringResource(R.string.settings_p1_camera_title),
+                subtitle = stringResource(R.string.settings_p1_coming_soon),
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            SettingsPlaceholderRow(
+                title = stringResource(R.string.settings_p1_location_title),
+                subtitle = stringResource(R.string.settings_p1_coming_soon),
+            )
+    }
+}
+
+@Composable
+private fun AlertsSettingsSection(
+    state: SettingsUiState,
+    alarmSoundLabel: String,
+    onAlarmToggled: (Boolean) -> Unit,
+    onSelectAlarmSound: () -> Unit,
+    onTestAlarm: () -> Unit,
+    onOpenChannelSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+) {
+    val statusColors = LocalXGuardStatusColors.current
+
+    SettingsSectionCard(title = stringResource(R.string.settings_section_alerts)) {
+        SettingsSwitchRow(
+                title = stringResource(R.string.settings_alarm_toggle_title),
+                description = stringResource(R.string.settings_alarm_toggle_body),
+                checked = state.alarmEnabled,
+                onCheckedChange = onAlarmToggled,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Card(
+                onClick = onSelectAlarmSound,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .semantics(mergeDescendants = true) {},
+                shape = MaterialTheme.shapes.small,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_alarm_sound_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = alarmSoundLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = XGuardIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onTestAlarm,
+                enabled = !state.isTestingAlarm,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(text = stringResource(R.string.settings_action_test_alarm))
+            }
+
+            OutlinedButton(
+                onClick = onOpenChannelSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text(text = stringResource(R.string.settings_action_channel_settings))
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val permissionGranted = state.readiness.canPostNotifications
+                SettingsStatusRow(
+                    icon = XGuardIcons.Notifications,
+                    title = stringResource(R.string.settings_notification_permission_title),
+                    status = if (permissionGranted) {
+                        stringResource(R.string.readiness_status_notification_granted)
+                    } else {
+                        stringResource(R.string.readiness_status_notification_denied)
+                    },
+                    statusColor = if (permissionGranted) {
+                        statusColors.armed
+                    } else {
+                        statusColors.attentionRequired
+                    },
+                )
+                if (!permissionGranted) {
+                    Button(
+                        onClick = onRequestNotificationPermission,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(text = stringResource(R.string.settings_action_request_notification))
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun PrivacySettingsSection(
+    isDeletingAll: Boolean,
+    onRequestDeleteAll: () -> Unit,
+) {
+    SettingsSectionCard(title = stringResource(R.string.settings_section_privacy)) {
+        Text(
+            text = stringResource(R.string.disclosure_local_first),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = stringResource(R.string.settings_storage_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = onRequestDeleteAll,
+            enabled = !isDeletingAll,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Icon(
+                imageVector = XGuardIcons.Delete,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(20.dp),
+            )
+            Text(text = stringResource(R.string.settings_action_delete_all))
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.semantics { heading() },
+    )
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+        )
+    }
+}
+
+@Composable
+private fun SettingsStatusRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    status: String,
+    statusColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = statusColor,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodySmall,
+                color = statusColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPlaceholderRow(
+    title: String,
+    subtitle: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsFeedbackBanner(feedback: SettingsFeedback) {
+    val statusColors = LocalXGuardStatusColors.current
+    val (message, containerColor, textColor) = when (feedback) {
+        SettingsFeedback.NONE -> return
+        SettingsFeedback.TEST_ALARM_SENT -> Triple(
+            stringResource(R.string.onboarding_feedback_test_sent),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        SettingsFeedback.NOTIFICATION_PERMISSION_REQUIRED -> Triple(
+            stringResource(R.string.onboarding_feedback_permission_required),
+            statusColors.attentionRequiredContainer,
+            statusColors.onAttentionRequired,
+        )
+        SettingsFeedback.ALARM_TEST_FAILED -> Triple(
+            stringResource(R.string.onboarding_feedback_alarm_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        SettingsFeedback.ADMIN_DEACTIVATED -> Triple(
+            stringResource(R.string.settings_feedback_admin_deactivated),
+            statusColors.disabledContainer,
+            statusColors.onDisabled,
+        )
+        SettingsFeedback.ADMIN_DEACTIVATE_FAILED -> Triple(
+            stringResource(R.string.settings_feedback_admin_deactivate_failed),
+            statusColors.attentionRequiredContainer,
+            statusColors.onAttentionRequired,
+        )
+        SettingsFeedback.ALARM_SOUND_UPDATED -> Triple(
+            stringResource(R.string.settings_feedback_alarm_sound_updated),
+            statusColors.armedContainer,
+            statusColors.onArmed,
+        )
+        SettingsFeedback.SAVE_FAILED -> Triple(
+            stringResource(R.string.onboarding_feedback_save_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = textColor,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun resolveAlarmSoundLabel(
+    context: Context,
+    soundUri: String?,
+): String {
+    if (soundUri == SecuritySettings.SILENT_SOUND_URI) {
+        return stringResource(R.string.settings_alarm_sound_silent)
+    }
+    if (soundUri.isNullOrBlank()) {
+        return stringResource(R.string.settings_alarm_sound_default)
+    }
+    val resolvedTitle = remember(soundUri) {
+        runCatching {
+            RingtoneManager.getRingtone(context, soundUri.toUri())?.getTitle(context)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+    return resolvedTitle ?: stringResource(R.string.settings_alarm_sound_custom)
+}
+
+fun createRingtonePickerIntent(
+    currentSoundUri: String?,
+    pickerTitle: String,
+): Intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+    val defaultNotificationUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+    putExtra(
+        RingtoneManager.EXTRA_RINGTONE_TYPE,
+        RingtoneManager.TYPE_NOTIFICATION or RingtoneManager.TYPE_ALARM,
+    )
+    putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, pickerTitle)
+    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+    putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+    putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultNotificationUri)
+    val existingUri: Uri? = when {
+        currentSoundUri == SecuritySettings.SILENT_SOUND_URI -> null
+        currentSoundUri.isNullOrBlank() -> defaultNotificationUri
+        else -> currentSoundUri.toUri()
+    }
+    putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+}
+
+fun createChannelNotificationSettingsIntent(
+    context: Context,
+    channelId: String,
+): Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+}
+
+private fun openSecuritySettings(context: Context) {
+    val securityIntent = Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val fallbackIntent = Intent(Settings.ACTION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val targetIntent = if (securityIntent.resolveActivity(context.packageManager) != null) {
+        securityIntent
+    } else {
+        fallbackIntent
+    }
+    runCatching { context.startActivity(targetIntent) }
+}
