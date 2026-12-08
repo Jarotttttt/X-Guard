@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -46,6 +47,7 @@ import com.xguard.app.R
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 import java.time.Instant
@@ -376,11 +378,50 @@ private fun HistoryEventCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Text(
-                text = "${alarmStatusLabel(event.alarmStatus)} • ${stringResource(R.string.history_p0_modules_note)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val hasCoordinates = event.latitude != null &&
+                event.longitude != null &&
+                event.latitude.isFinite() &&
+                event.longitude.isFinite()
+            val isStaleLocation = hasCoordinates &&
+                event.locationTimestamp != null &&
+                (event.timestamp - event.locationTimestamp) > LocationSnapshot.STALE_THRESHOLD_MILLIS
+            val (locationText, locationBg, locationFg) = when {
+                isStaleLocation -> Triple(
+                    stringResource(R.string.history_location_available_stale),
+                    statusColors.attentionRequiredContainer,
+                    statusColors.onAttentionRequired,
+                )
+                hasCoordinates -> Triple(
+                    stringResource(R.string.history_location_available),
+                    statusColors.armedContainer,
+                    statusColors.onArmed,
+                )
+                else -> Triple(
+                    stringResource(R.string.history_location_unavailable),
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HistoryStatusBadge(
+                    text = alarmStatusLabel(event.alarmStatus),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HistoryStatusBadge(
+                    text = locationText,
+                    containerColor = locationBg,
+                    contentColor = locationFg,
+                )
+                HistoryStatusBadge(
+                    text = stringResource(R.string.history_photo_inactive),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             val unlockedAt = event.unlockedAfterTimestamp
             if (unlockedAt != null) {
                 Surface(
@@ -400,6 +441,25 @@ private fun HistoryEventCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryStatusBadge(
+    text: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+            modifier = Modifier.padding(8.dp),
+        )
     }
 }
 

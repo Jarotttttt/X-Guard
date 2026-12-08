@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.feature.permissions.DeviceReadiness
@@ -52,11 +53,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = { refreshCount++ },
                 )
@@ -73,7 +78,7 @@ class SettingsScreenTest {
             .assertIsDisplayed()
         composeTestRule.onNodeWithText("Bukti & Retensi").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Foto Penyusup (Kamera)").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Pelacakan Lokasi").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Peringatan & Alarm").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Privasi & Data").performScrollTo().assertIsDisplayed()
     }
@@ -95,11 +100,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = { updatedRetention = it },
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -135,11 +144,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = { deactivateCalled = true },
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -169,11 +182,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = { deleteAllCalled = true },
                     onRefreshReadiness = {},
                 )
@@ -216,11 +233,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = { soundClicked = true },
                     onTestAlarm = { testAlarmClicked = true },
                     onOpenChannelSettings = { channelSettingsClicked = true },
                     onRequestNotificationPermission = { requestPermissionClicked = true },
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -314,11 +335,15 @@ class SettingsScreenTest {
                     onActivateDeviceAdmin = {},
                     onDeactivateDeviceAdmin = {},
                     onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
                     onAlarmToggled = {},
                     onSelectAlarmSound = {},
                     onTestAlarm = {},
                     onOpenChannelSettings = {},
                     onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
                     onDeleteAllConfirmed = {},
                     onRefreshReadiness = {},
                 )
@@ -328,5 +353,177 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Hening (tanpa suara)")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `location row displays permission status and Izinkan button when enabled without permission`() {
+        var toggledTo: Boolean? = null
+        var requestPermissionCalled = false
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = false,
+                        hasFineLocationPermission = false,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = { toggledTo = it },
+                    onRequestLocationPermission = { requestPermissionCalled = true },
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izin lokasi belum diberikan").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        assertTrue(requestPermissionCalled)
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().performClick()
+        assertEquals(false, toggledTo)
+    }
+
+    @Test
+    fun `location row displays precise and approximate permission labels without Izinkan button`() {
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = true,
+                        hasFineLocationPermission = true,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin lokasi diberikan (presisi)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Izinkan").assertDoesNotExist()
+    }
+
+    @Test
+    fun `location row displays approximate permission label when coarse granted`() {
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        locationEnabled = true,
+                        hasAnyLocationPermission = true,
+                        hasFineLocationPermission = false,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onEmailToggled = {},
+                    onEmailRecipientSaved = {},
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin lokasi diberikan (perkiraan)")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `email settings display toggle, Belum diatur, privacy disclosure, and validating recipient dialog`() {
+        var emailToggled: Boolean? = null
+        val savedRecipients = mutableListOf<String?>()
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        emailEnabled = false,
+                        emailRecipient = null,
+                    ),
+                    onProtectionToggled = {},
+                    onThresholdChanged = {},
+                    onActivateDeviceAdmin = {},
+                    onDeactivateDeviceAdmin = {},
+                    onRetentionDaysSelected = {},
+                    onLocationToggled = {},
+                    onRequestLocationPermission = {},
+                    onAlarmToggled = {},
+                    onSelectAlarmSound = {},
+                    onTestAlarm = {},
+                    onOpenChannelSettings = {},
+                    onRequestNotificationPermission = {},
+                    onEmailToggled = { emailToggled = it },
+                    onEmailRecipientSaved = { savedRecipients.add(it) },
+                    onDeleteAllConfirmed = {},
+                    onRefreshReadiness = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Aktifkan Laporan Email").performScrollTo().performClick()
+        assertEquals(true, emailToggled)
+
+        composeTestRule.onNodeWithText(
+            "X-Guard menggunakan aplikasi email perangkat (Email Composer) agar Anda dapat memeriksa data sebelum dikirim. Kata sandi email tidak pernah diminta atau disimpan.",
+        ).performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Belum diatur").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Email Penerima").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Simpan").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("bukan-email")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+
+        composeTestRule.onNodeWithText("Alamat email tidak valid", substring = true).assertIsDisplayed()
+        assertTrue(savedRecipients.isEmpty())
+
+        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("owner@example.com")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+        assertEquals(listOf("owner@example.com"), savedRecipients)
+
+        composeTestRule.onNodeWithText("Email Penerima").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Alamat email").performTextReplacement("   ")
+        composeTestRule.onNodeWithText("Simpan").performClick()
+        assertEquals(listOf("owner@example.com", null), savedRecipients)
     }
 }

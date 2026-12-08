@@ -11,6 +11,8 @@ import com.xguard.app.domain.usecase.DeleteAllDataUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.feature.permissions.DeviceReadiness
 import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.email.EmailAddressValidator
+import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -27,6 +29,7 @@ import kotlinx.coroutines.launch
 sealed interface SettingsEffect {
     data object RequestDeviceAdminActivation : SettingsEffect
     data object RequestNotificationPermission : SettingsEffect
+    data object RequestLocationPermission : SettingsEffect
     data object OpenChannelSettings : SettingsEffect
     data class LaunchRingtonePicker(val currentSoundUri: String?) : SettingsEffect
     data object NavigateToOnboarding : SettingsEffect
@@ -40,9 +43,11 @@ class SettingsViewModel(
     private val retentionScheduler: RetentionScheduler,
     private val deviceAdminController: DeviceAdminController,
     private val notificationPermissionChecker: NotificationPermissionChecker,
+    private val locationPermissionChecker: LocationPermissionChecker,
 ) : ViewModel() {
 
     private val readinessState = MutableStateFlow(readDeviceReadiness())
+    private val locationPermissionState = MutableStateFlow(readLocationPermissionState())
     private val actionFlagsState = MutableStateFlow(ActionFlags())
     private val feedbackState = MutableStateFlow(SettingsFeedback.NONE)
 
@@ -52,16 +57,22 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.settings,
         readinessState,
+        locationPermissionState,
         actionFlagsState,
         feedbackState,
-    ) { settings, readiness, flags, feedback ->
+    ) { settings, readiness, locationPermission, flags, feedback ->
         SettingsUiState(
             protectionEnabled = settings.protectionEnabled,
             attemptThreshold = settings.attemptThreshold,
             retentionDays = settings.retentionDays,
+            locationEnabled = settings.locationEnabled,
+            hasAnyLocationPermission = locationPermission.hasAnyLocationPermission,
+            hasFineLocationPermission = locationPermission.hasFineLocationPermission,
             alarmEnabled = settings.alarmEnabled,
             alarmSoundUri = settings.alarmSoundUri,
             alarmChannelVersion = settings.alarmChannelVersion,
+            emailEnabled = settings.emailEnabled,
+            emailRecipient = settings.emailRecipient,
             readiness = readiness,
             isDeletingAll = flags.isDeletingAll,
             isTestingAlarm = flags.isTestingAlarm,
@@ -72,6 +83,8 @@ class SettingsViewModel(
             if (throwable is CancellationException) throw throwable
             emit(
                 SettingsUiState(
+                    hasAnyLocationPermission = locationPermissionState.value.hasAnyLocationPermission,
+                    hasFineLocationPermission = locationPermissionState.value.hasFineLocationPermission,
                     readiness = readinessState.value,
                     isDeletingAll = actionFlagsState.value.isDeletingAll,
                     isTestingAlarm = actionFlagsState.value.isTestingAlarm,
@@ -82,7 +95,11 @@ class SettingsViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = SettingsUiState(readiness = readinessState.value),
+            initialValue = SettingsUiState(
+                hasAnyLocationPermission = locationPermissionState.value.hasAnyLocationPermission,
+                hasFineLocationPermission = locationPermissionState.value.hasFineLocationPermission,
+                readiness = readinessState.value,
+            ),
         )
 
     fun onProtectionToggled(enabled: Boolean) {
@@ -139,6 +156,52 @@ class SettingsViewModel(
                 }
             } else {
                 feedbackState.value = SettingsFeedback.SAVE_FAILED
+            }
+        }
+    }
+
+    fun onLocationToggled(enabled: Boolean) {
+        viewModelScope.launch {
+            val result = settingsRepository.setLocationEnabled(enabled)
+            if (result.isSuccess) {
+                feedbackState.value = SettingsFeedback.NONE
+                if (enabled && !locationPermissionChecker.hasAnyLocationPermission()) {
+                    _effects.send(SettingsEffect.RequestLocationPermission)
+                }
+            } else {
+                feedbackState.value = SettingsFeedback.SAVE_FAILED
+            }
+        }
+    }
+
+    fun onRequestLocationPermission() {
+        viewModelScope.launch {
+            _effects.send(SettingsEffect.RequestLocationPermission)
+        }
+    }
+
+    fun onEmailToggled(enabled: Boolean) {
+        viewModelScope.launch {
+            val result = settingsRepository.setEmailEnabled(enabled)
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
+            }
+        }
+    }
+
+    fun onEmailRecipientSaved(rawRecipient: String?) {
+        val trimmed = rawRecipient?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmed != null && !EmailAddressValidator.isValid(trimmed)) {
+            return
+        }
+        viewModelScope.launch {
+            val result = settingsRepository.setEmailRecipient(trimmed)
+            feedbackState.value = if (result.isSuccess) {
+                SettingsFeedback.NONE
+            } else {
+                SettingsFeedback.SAVE_FAILED
             }
         }
     }
@@ -236,6 +299,7 @@ class SettingsViewModel(
     fun refreshReadiness() {
         val updated = readDeviceReadiness()
         readinessState.value = updated
+        locationPermissionState.value = readLocationPermissionState()
         when (feedbackState.value) {
             SettingsFeedback.ADMIN_DEACTIVATED -> if (updated.isDeviceAdminActive) {
                 feedbackState.value = SettingsFeedback.NONE
@@ -252,6 +316,16 @@ class SettingsViewModel(
         isDeviceAdminActive = deviceAdminController.isDeviceAdminActive(),
         isLockScreenSecure = deviceAdminController.isLockScreenSecure(),
         canPostNotifications = notificationPermissionChecker.canPostNotifications(),
+    )
+
+    private fun readLocationPermissionState(): LocationPermissionState = LocationPermissionState(
+        hasAnyLocationPermission = locationPermissionChecker.hasAnyLocationPermission(),
+        hasFineLocationPermission = locationPermissionChecker.hasFineLocationPermission(),
+    )
+
+    private data class LocationPermissionState(
+        val hasAnyLocationPermission: Boolean = false,
+        val hasFineLocationPermission: Boolean = false,
     )
 
     private data class ActionFlags(

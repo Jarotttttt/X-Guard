@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -32,9 +35,12 @@ import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.LocationSnapshot
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -436,6 +442,270 @@ class XGuardNavigationTest {
         }
     }
 
+    @Test
+    fun `Onboarding never requests location permissions across all four steps`() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+
+        completeOnboardingFlow()
+
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        scenario?.onActivity { activity ->
+            val requested = shadowOf(activity).lastRequestedPermission?.requestedPermissions?.toList().orEmpty()
+            assertTrue(Manifest.permission.ACCESS_FINE_LOCATION !in requested)
+            assertTrue(Manifest.permission.ACCESS_COARSE_LOCATION !in requested)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun `Settings location toggle requests runtime permissions updates status and falls back to app details on permanent denial`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+        }
+
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeTestRule.waitUntilTextDisplayed("Perlindungan Nonaktif")
+        composeTestRule.onNode(hasText("Pengaturan") and isSelectable()).performClick()
+        composeTestRule.waitUntilTextDisplayed("Rekam Lokasi Kejadian")
+
+        composeTestRule.onNodeWithText("Rekam Lokasi Kejadian").performScrollTo().performClick()
+        val permissionRequest = waitForLastRequestedPermission()
+        val requested = permissionRequest.requestedPermissions.toSet()
+        assertTrue(requested.contains(Manifest.permission.ACCESS_FINE_LOCATION))
+        assertTrue(requested.contains(Manifest.permission.ACCESS_COARSE_LOCATION))
+
+        scenario?.onActivity { activity ->
+            shadowOf(activity).clearNextStartedActivities()
+            shadowOf(activity).denyPermissions(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
+            activity.onRequestPermissionsResult(
+                permissionRequest.requestCode,
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+                intArrayOf(
+                    PackageManager.PERMISSION_DENIED,
+                    PackageManager.PERMISSION_DENIED,
+                ),
+            )
+
+            val detailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(detailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, detailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), detailsIntent.data)
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Izinkan")
+        composeTestRule.onNodeWithText("Izinkan").performScrollTo().performClick()
+        scenario?.onActivity { activity ->
+            val repeatDetailsIntent = shadowOf(activity).nextStartedActivity
+            assertNotNull(repeatDetailsIntent)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, repeatDetailsIntent.action)
+            assertEquals("package:${app.packageName}".toUri(), repeatDetailsIntent.data)
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta launches geo intent when maps app exists`() {
+        val mapsComponent = ComponentName("com.example.maps", "com.example.maps.MapsActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(mapsComponent)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            mapsComponent,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("geo")
+            },
+        )
+
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-maps-geo",
+                    failedAttempts = 4,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-maps-geo")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        scenario?.onActivity { activity ->
+            val startedMaps = shadowOf(activity).nextStartedActivity
+            assertNotNull(startedMaps)
+            assertEquals(Intent.ACTION_VIEW, startedMaps.action)
+            assertEquals(
+                "geo:-6.200000,106.816666?q=-6.200000,106.816666(X-Guard)",
+                startedMaps.data?.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta falls back to Google Maps web URL when geo handler is absent`() {
+        val browserComponent = ComponentName("com.example.browser", "com.example.browser.BrowserActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(browserComponent)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            browserComponent,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("https")
+            },
+        )
+
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-maps-web",
+                    failedAttempts = 4,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-maps-web")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        scenario?.onActivity { activity ->
+            val startedWeb = shadowOf(activity).nextStartedActivity
+            assertNotNull(startedWeb)
+            assertEquals(Intent.ACTION_VIEW, startedWeb.action)
+            assertEquals(
+                "https://maps.google.com/?q=-6.200000,106.816666",
+                startedWeb.data?.toString(),
+            )
+        }
+    }
+
+    @Test
+    fun `EventDetail Buka di Peta shows Snackbar safely when neither geo nor web handler exists`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-no-maps-app",
+                    failedAttempts = 3,
+                    latitude = -6.200000,
+                    longitude = 106.816666,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-no-maps-app")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Buka di Peta")
+        composeTestRule.onNodeWithText("Buka di Peta").performScrollTo().performClick()
+
+        composeTestRule.waitUntilTextDisplayed(
+            "Tidak ditemukan aplikasi peta atau peramban di perangkat ini.",
+        )
+    }
+
+    @Test
+    fun `EventDetail Kirim Laporan via Email launches chooser and updates EmailStatus to SENT when email app exists`() {
+        val mailComponent = ComponentName("com.example.mail", "com.example.mail.ComposeActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(mailComponent)
+        shadowOf(app.packageManager).addIntentFilterForActivity(
+            mailComponent,
+            IntentFilter(Intent.ACTION_SENDTO).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addDataScheme("mailto")
+            },
+        )
+
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.settingsRepository.setEmailEnabled(true).getOrThrow()
+            app.container.settingsRepository.setEmailRecipient("owner@example.com").getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-email-sent",
+                    failedAttempts = 5,
+                    emailStatus = EmailStatus.PENDING,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-email-sent")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Kirim Laporan via Email")
+        composeTestRule.onNodeWithText("Kirim Laporan via Email").performScrollTo().performClick()
+
+        scenario?.onActivity { activity ->
+            val startedChooser = shadowOf(activity).nextStartedActivity
+            assertNotNull(startedChooser)
+            assertEquals(Intent.ACTION_CHOOSER, startedChooser.action)
+            val targetIntent = IntentCompat.getParcelableExtra(
+                startedChooser,
+                Intent.EXTRA_INTENT,
+                Intent::class.java,
+            )
+            assertNotNull(targetIntent)
+            assertEquals(Intent.ACTION_SENDTO, targetIntent?.action)
+            assertArrayEquals(
+                arrayOf("owner@example.com"),
+                targetIntent?.getStringArrayExtra(Intent.EXTRA_EMAIL),
+            )
+        }
+
+        composeTestRule.waitUntilTextDisplayed("Terkirim")
+        val updated = runBlocking {
+            app.container.intrusionRepository.observeEventById("evt-email-sent").first()
+        }
+        assertEquals(EmailStatus.SENT, updated?.emailStatus)
+    }
+
+    @Test
+    fun `EventDetail Kirim Laporan via Email sets FAILED and shows Snackbar without deleting event when no email app exists`() {
+        runBlocking {
+            app.container.settingsRepository.setOnboardingCompleted(true).getOrThrow()
+            app.container.settingsRepository.setEmailEnabled(true).getOrThrow()
+            app.container.settingsRepository.setEmailRecipient("owner@example.com").getOrThrow()
+            app.container.intrusionRepository.insertEvent(
+                createSampleEvent(
+                    id = "evt-email-failed",
+                    failedAttempts = 5,
+                    emailStatus = EmailStatus.PENDING,
+                ),
+            ).getOrThrow()
+        }
+
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            putExtra(SecurityAlarmService.EXTRA_EVENT_ID, "evt-email-failed")
+        }
+        scenario = ActivityScenario.launch(launchIntent)
+        composeTestRule.waitUntilTextDisplayed("Kirim Laporan via Email")
+        composeTestRule.onNodeWithText("Kirim Laporan via Email").performScrollTo().performClick()
+
+        composeTestRule.waitUntilTextDisplayed("Gagal")
+        composeTestRule.waitUntilTextDisplayed("Tidak ditemukan aplikasi email di perangkat ini.")
+
+        val updated = runBlocking {
+            app.container.intrusionRepository.observeEventById("evt-email-failed").first()
+        }
+        assertNotNull(updated)
+        assertEquals(EmailStatus.FAILED, updated?.emailStatus)
+    }
+
     private fun completeOnboardingFlow() {
         composeTestRule.waitUntilTextDisplayed("Cara Kerja & Persetujuan Privasi")
         composeTestRule.onNodeWithText("Saya memahami batasan sistem di atas", substring = true)
@@ -456,14 +726,24 @@ class XGuardNavigationTest {
     private fun createSampleEvent(
         id: String,
         failedAttempts: Int,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        emailStatus: EmailStatus = EmailStatus.NOT_CONFIGURED,
     ): IntrusionEvent = IntrusionEvent(
         id = id,
         timestamp = 1_765_100_000_000L,
         failedAttempts = failedAttempts,
         unlockedAfterTimestamp = null,
+        latitude = latitude,
+        longitude = longitude,
+        locationSource = if (latitude != null && longitude != null) {
+            LocationSnapshot.SOURCE_FUSED_LAST_KNOWN
+        } else {
+            null
+        },
         alarmStatus = AlarmStatus.TRIGGERED,
         photoStatus = PhotoStatus.NOT_ENABLED,
-        emailStatus = EmailStatus.NOT_CONFIGURED,
+        emailStatus = emailStatus,
     )
 
     private fun waitForNextStartedActivityForResult(
@@ -479,6 +759,21 @@ class XGuardNavigationTest {
             started != null
         }
         return requireNotNull(started)
+    }
+
+    private fun waitForLastRequestedPermission(
+        timeoutMillis: Long = 5_000L,
+    ): ShadowActivity.PermissionsRequest {
+        var request: ShadowActivity.PermissionsRequest? = null
+        composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+            scenario?.onActivity { activity ->
+                if (request == null) {
+                    request = shadowOf(activity).lastRequestedPermission
+                }
+            }
+            request != null
+        }
+        return requireNotNull(request)
     }
 
     private fun ComposeTestRule.waitUntilTextDisplayed(

@@ -26,6 +26,7 @@ import com.xguard.app.domain.usecase.RunRetentionCleanupUseCase
 import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.testing.MainDispatcherRule
 import com.xguard.app.worker.maintenance.RetentionScheduler
 import com.xguard.app.worker.maintenance.XGuardWorkerFactory
@@ -353,12 +354,150 @@ class SettingsViewModelTest {
             }
         }
 
+    @Test
+    fun `onLocationToggled true saves preference and emits RequestLocationPermission when permission missing`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, locationEnabled = false),
+            )
+            val locationChecker = FakeLocationPermissionChecker(any = false, fine = false)
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                locationPermissionChecker = locationChecker,
+            )
+
+            viewModel.effects.test {
+                viewModel.onLocationToggled(true)
+                advanceUntilIdle()
+
+                assertTrue(settingsRepo.current.locationEnabled)
+                assertEquals(SettingsEffect.RequestLocationPermission, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onLocationToggled true saves preference without emitting RequestLocationPermission when permission granted`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, locationEnabled = false),
+            )
+            val locationChecker = FakeLocationPermissionChecker(any = true, fine = false)
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                locationPermissionChecker = locationChecker,
+            )
+
+            viewModel.effects.test {
+                viewModel.onLocationToggled(true)
+                advanceUntilIdle()
+
+                assertTrue(settingsRepo.current.locationEnabled)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onLocationToggled false disables location without requesting permission`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, locationEnabled = true),
+            )
+            val viewModel = createViewModel(
+                settingsRepository = settingsRepo,
+                locationPermissionChecker = FakeLocationPermissionChecker(any = false, fine = false),
+            )
+
+            viewModel.effects.test {
+                viewModel.onLocationToggled(false)
+                advanceUntilIdle()
+
+                assertFalse(settingsRepo.current.locationEnabled)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onRequestLocationPermission emits RequestLocationPermission and refreshReadiness updates location permissions`() =
+        runTest(mainRule.dispatcher) {
+            val locationChecker = FakeLocationPermissionChecker(any = false, fine = false)
+            val viewModel = createViewModel(locationPermissionChecker = locationChecker)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+                val initial = expectMostRecentItem()
+                assertFalse(initial.hasAnyLocationPermission)
+                assertFalse(initial.hasFineLocationPermission)
+
+                locationChecker.any = true
+                locationChecker.fine = false
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                val coarse = expectMostRecentItem()
+                assertTrue(coarse.hasAnyLocationPermission)
+                assertFalse(coarse.hasFineLocationPermission)
+
+                locationChecker.fine = true
+                viewModel.refreshReadiness()
+                advanceUntilIdle()
+                val fine = expectMostRecentItem()
+                assertTrue(fine.hasAnyLocationPermission)
+                assertTrue(fine.hasFineLocationPermission)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            viewModel.effects.test {
+                viewModel.onRequestLocationPermission()
+                assertEquals(SettingsEffect.RequestLocationPermission, awaitItem())
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `onEmailToggled and onEmailRecipientSaved persist valid email clear blank and reject invalid`() =
+        runTest(mainRule.dispatcher) {
+            val settingsRepo = FakeSettingsRepository(
+                SecuritySettings(onboardingCompleted = true, emailEnabled = false, emailRecipient = null),
+            )
+            val viewModel = createViewModel(settingsRepository = settingsRepo)
+
+            viewModel.uiState.test {
+                advanceUntilIdle()
+
+                viewModel.onEmailToggled(true)
+                advanceUntilIdle()
+                assertTrue(expectMostRecentItem().emailEnabled)
+
+                viewModel.onEmailRecipientSaved("  owner@example.com  ")
+                advanceUntilIdle()
+                val withRecipient = expectMostRecentItem()
+                assertEquals("owner@example.com", withRecipient.emailRecipient)
+                assertEquals(SettingsFeedback.NONE, withRecipient.feedback)
+
+                viewModel.onEmailRecipientSaved("invalid-email")
+                advanceUntilIdle()
+                assertEquals("owner@example.com", settingsRepo.current.emailRecipient)
+
+                viewModel.onEmailRecipientSaved("   ")
+                advanceUntilIdle()
+                val cleared = expectMostRecentItem()
+                assertNull(cleared.emailRecipient)
+                assertEquals(SettingsFeedback.NONE, cleared.feedback)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
     private fun createViewModel(
         settingsRepository: FakeSettingsRepository = FakeSettingsRepository(),
         intrusionRepository: FakeIntrusionRepository = FakeIntrusionRepository(),
         adminController: FakeDeviceAdminController = FakeDeviceAdminController(),
         alarmService: FakeSecurityAlarmService = FakeSecurityAlarmService(),
         permissionChecker: NotificationPermissionChecker = NotificationPermissionChecker { true },
+        locationPermissionChecker: LocationPermissionChecker = FakeLocationPermissionChecker(),
         channelManager: NotificationChannelManager = NotificationChannelManager(app),
     ): SettingsViewModel {
         val cleanupUseCase = RunRetentionCleanupUseCase(
@@ -393,7 +532,16 @@ class SettingsViewModelTest {
             retentionScheduler = RetentionScheduler(workManager),
             deviceAdminController = adminController,
             notificationPermissionChecker = permissionChecker,
+            locationPermissionChecker = locationPermissionChecker,
         )
+    }
+
+    private class FakeLocationPermissionChecker(
+        var any: Boolean = false,
+        var fine: Boolean = false,
+    ) : LocationPermissionChecker {
+        override fun hasAnyLocationPermission(): Boolean = any
+        override fun hasFineLocationPermission(): Boolean = fine
     }
 
     private class FakeSettingsRepository(

@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,12 +50,14 @@ import com.xguard.app.domain.model.EmailStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.LocalXGuardStatusColors
 import com.xguard.app.ui.theme.XGuardIcons
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +65,8 @@ fun EventDetailScreen(
     state: EventDetailUiState,
     onBack: () -> Unit,
     onDeleteConfirmed: () -> Unit,
+    onOpenLocationInMaps: () -> Unit,
+    onSendEmailReport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -165,7 +170,10 @@ fun EventDetailScreen(
                     EventDetailContent(
                         event = state.event,
                         evidenceFiles = state.evidenceFiles,
+                        emailRecipient = state.emailRecipient,
                         isDeleting = state.isDeleting,
+                        onOpenLocationInMaps = onOpenLocationInMaps,
+                        onSendEmailReport = onSendEmailReport,
                         onRequestDelete = { showDeleteConfirmation = true },
                     )
                 }
@@ -178,7 +186,10 @@ fun EventDetailScreen(
 private fun EventDetailContent(
     event: IntrusionEvent,
     evidenceFiles: List<EvidenceFile>,
+    emailRecipient: String?,
     isDeleting: Boolean,
+    onOpenLocationInMaps: () -> Unit,
+    onSendEmailReport: () -> Unit,
     onRequestDelete: () -> Unit,
 ) {
     val statusColors = LocalXGuardStatusColors.current
@@ -262,22 +273,23 @@ private fun EventDetailContent(
             }
         }
 
+        LocationSectionCard(
+            event = event,
+            onOpenLocationInMaps = onOpenLocationInMaps,
+        )
+
+        EmailReportSectionCard(
+            event = event,
+            emailRecipient = emailRecipient,
+            onSendEmailReport = onSendEmailReport,
+        )
+
         EventDetailSectionCard(
-            heading = stringResource(R.string.event_detail_modules_heading),
+            heading = stringResource(R.string.event_detail_photo_heading),
         ) {
             DetailRow(
                 label = stringResource(R.string.event_detail_photo_label),
                 value = photoStatusLabel(event.photoStatus),
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            DetailRow(
-                label = stringResource(R.string.event_detail_location_label),
-                value = locationStatusLabel(event),
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            DetailRow(
-                label = stringResource(R.string.event_detail_email_label),
-                value = emailStatusLabel(event.emailStatus),
             )
         }
 
@@ -421,6 +433,131 @@ private fun DetailRow(
 }
 
 @Composable
+private fun LocationSectionCard(
+    event: IntrusionEvent,
+    onOpenLocationInMaps: () -> Unit,
+) {
+    val statusColors = LocalXGuardStatusColors.current
+    val latitude = event.latitude
+    val longitude = event.longitude
+    val hasValidCoordinates = latitude != null &&
+        longitude != null &&
+        latitude.isFinite() &&
+        longitude.isFinite()
+
+    EventDetailSectionCard(
+        heading = stringResource(R.string.event_detail_location_heading),
+    ) {
+        if (hasValidCoordinates) {
+            val locationTimestamp = event.locationTimestamp
+            val isStale = locationTimestamp != null &&
+                (event.timestamp - locationTimestamp) > LocationSnapshot.STALE_THRESHOLD_MILLIS
+            if (isStale) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = statusColors.attentionRequiredContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.event_detail_location_stale_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColors.onAttentionRequired,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
+
+            DetailRow(
+                label = stringResource(R.string.event_detail_location_coordinates_label),
+                value = String.format(Locale.US, "%.6f, %.6f", latitude, longitude),
+            )
+
+            val accuracy = event.locationAccuracy
+            if (accuracy != null && accuracy.isFinite() && accuracy >= 0f) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DetailRow(
+                    label = stringResource(R.string.event_detail_location_accuracy_label),
+                    value = stringResource(
+                        R.string.event_detail_location_accuracy_value,
+                        accuracy.roundToInt(),
+                    ),
+                )
+            }
+
+            val source = event.locationSource?.trim()?.takeIf { it.isNotEmpty() }
+            if (source != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DetailRow(
+                    label = stringResource(R.string.event_detail_location_source_label),
+                    value = source,
+                )
+            }
+
+            if (locationTimestamp != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                DetailRow(
+                    label = stringResource(R.string.event_detail_location_timestamp_label),
+                    value = formatDateTime(locationTimestamp),
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenLocationInMaps,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = XGuardIcons.Location,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(20.dp),
+                )
+                Text(text = stringResource(R.string.event_detail_location_action_open_maps))
+            }
+        } else {
+            DetailRow(
+                label = stringResource(R.string.event_detail_location_status_label),
+                value = nullLocationStatusLabel(event.locationSource),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmailReportSectionCard(
+    event: IntrusionEvent,
+    emailRecipient: String?,
+    onSendEmailReport: () -> Unit,
+) {
+    EventDetailSectionCard(
+        heading = stringResource(R.string.event_detail_email_heading),
+    ) {
+        DetailRow(
+            label = stringResource(R.string.event_detail_email_label),
+            value = emailStatusLabel(event.emailStatus),
+        )
+        val recipient = emailRecipient?.trim()?.takeIf { it.isNotEmpty() }
+        if (recipient != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DetailRow(
+                label = stringResource(R.string.event_detail_email_recipient_label),
+                value = recipient,
+            )
+        }
+        Button(
+            onClick = onSendEmailReport,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Text(text = stringResource(R.string.event_detail_email_action_send))
+        }
+    }
+}
+
+@Composable
 private fun alarmStatusLabel(status: AlarmStatus): String = when (status) {
     AlarmStatus.TRIGGERED -> stringResource(R.string.dashboard_alarm_status_triggered)
     AlarmStatus.DISABLED -> stringResource(R.string.dashboard_alarm_status_disabled)
@@ -437,12 +574,14 @@ private fun photoStatusLabel(status: PhotoStatus): String = when (status) {
 }
 
 @Composable
-private fun locationStatusLabel(event: IntrusionEvent): String =
-    if (event.latitude != null && event.longitude != null) {
-        stringResource(R.string.event_detail_location_coordinates, event.latitude, event.longitude)
-    } else {
-        stringResource(R.string.event_detail_location_not_enabled)
-    }
+private fun nullLocationStatusLabel(locationSource: String?): String = when (locationSource) {
+    LocationSnapshot.SOURCE_PERMISSION_DENIED ->
+        stringResource(R.string.event_detail_location_permission_denied)
+    LocationSnapshot.SOURCE_UNAVAILABLE ->
+        stringResource(R.string.event_detail_location_unavailable)
+    else ->
+        stringResource(R.string.event_detail_location_disabled_at_event)
+}
 
 @Composable
 private fun emailStatusLabel(status: EmailStatus): String = when (status) {

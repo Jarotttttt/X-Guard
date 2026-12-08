@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.service.location.LocationSnapshot
 import com.xguard.app.ui.theme.XGuardTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -134,5 +135,100 @@ class HistoryScreenTest {
         composeTestRule.onNodeWithText("4 percobaan autentikasi gagal").performClick()
 
         assertEquals("evt-breakin-99", clickedEventId)
+    }
+
+    @Test
+    fun `displays Lokasi tersedia badge with alarm and Foto tidak aktif badges for fresh location`() {
+        val eventTime = 1_765_100_000_000L
+        val event = IntrusionEvent(
+            id = "evt-loc-fresh",
+            timestamp = eventTime,
+            failedAttempts = 3,
+            latitude = -6.200000,
+            longitude = 106.816666,
+            locationAccuracy = 12f,
+            locationTimestamp = eventTime - 60_000L,
+            locationSource = LocationSnapshot.SOURCE_FUSED_LAST_KNOWN,
+            alarmStatus = AlarmStatus.TRIGGERED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                HistoryScreen(
+                    state = HistoryUiState(
+                        selectedFilter = DateFilter.All,
+                        events = listOf(event),
+                    ),
+                    onSelectFilter = {},
+                    onEventClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Alarm dipicu").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Lokasi tersedia").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays Lokasi tersedia lama badge when location timestamp is stale`() {
+        val eventTime = 1_765_100_000_000L
+        val event = IntrusionEvent(
+            id = "evt-loc-stale",
+            timestamp = eventTime,
+            failedAttempts = 3,
+            latitude = -6.200000,
+            longitude = 106.816666,
+            locationTimestamp = eventTime - LocationSnapshot.STALE_THRESHOLD_MILLIS - 1_000L,
+            locationSource = LocationSnapshot.SOURCE_FUSED_LAST_KNOWN,
+            alarmStatus = AlarmStatus.DISABLED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                HistoryScreen(
+                    state = HistoryUiState(
+                        selectedFilter = DateFilter.All,
+                        events = listOf(event),
+                    ),
+                    onSelectFilter = {},
+                    onEventClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Alarm nonaktif").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Lokasi tersedia (lama)").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
+    }
+
+    @Test
+    fun `displays Lokasi tidak tersedia badge when coordinates are null`() {
+        val event = IntrusionEvent(
+            id = "evt-loc-null",
+            timestamp = 1_765_100_000_000L,
+            failedAttempts = 3,
+            latitude = null,
+            longitude = null,
+            locationSource = LocationSnapshot.SOURCE_PERMISSION_DENIED,
+            alarmStatus = AlarmStatus.PERMISSION_DENIED,
+        )
+
+        composeTestRule.setContent {
+            XGuardTheme {
+                HistoryScreen(
+                    state = HistoryUiState(
+                        selectedFilter = DateFilter.All,
+                        events = listOf(event),
+                    ),
+                    onSelectFilter = {},
+                    onEventClick = {},
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Izin notifikasi ditolak").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Lokasi tidak tersedia").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Foto tidak aktif").assertIsDisplayed()
     }
 }

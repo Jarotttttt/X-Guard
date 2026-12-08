@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -73,6 +74,9 @@ import com.xguard.app.feature.settings.SettingsViewModel
 import com.xguard.app.feature.settings.createChannelNotificationSettingsIntent
 import com.xguard.app.feature.settings.createRingtonePickerIntent
 import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.email.EmailComposerIntentFactory
+import com.xguard.app.service.email.EmailReportDraft
+import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -110,6 +114,9 @@ fun XGuardNavHost(
 
     val dashboardSaveErrorText = stringResource(R.string.dashboard_feedback_save_failed)
     val eventDeleteErrorText = stringResource(R.string.event_detail_feedback_delete_failed)
+    val emailChooserTitle = stringResource(R.string.event_detail_email_chooser_title)
+    val emailComposerErrorText = stringResource(R.string.event_detail_feedback_email_failed)
+    val mapsLaunchErrorText = stringResource(R.string.event_detail_feedback_maps_failed)
     val adminExplanation = stringResource(R.string.device_admin_activation_explanation)
     val ringtonePickerTitle = stringResource(R.string.settings_alarm_sound_picker_title)
 
@@ -287,6 +294,31 @@ fun XGuardNavHost(
                             EventDetailEffect.NavigateBack -> popBackOrDashboard(navController)
                             EventDetailEffect.ShowDeleteError ->
                                 snackbarHostState.showSnackbar(eventDeleteErrorText)
+                            is EventDetailEffect.OpenLocationInMaps -> {
+                                val launched = openLocationInMaps(
+                                    context = context,
+                                    latitude = effect.latitude,
+                                    longitude = effect.longitude,
+                                )
+                                if (!launched) {
+                                    snackbarHostState.showSnackbar(mapsLaunchErrorText)
+                                }
+                            }
+                            is EventDetailEffect.OpenEmailComposer -> {
+                                val launched = launchEmailComposer(
+                                    context = context,
+                                    emailComposerIntentFactory = container.emailComposerIntentFactory,
+                                    draft = effect.draft,
+                                    chooserTitle = emailChooserTitle,
+                                )
+                                if (launched) {
+                                    viewModel.onEmailComposerLaunched()
+                                } else {
+                                    viewModel.onEmailComposerFailed()
+                                }
+                            }
+                            EventDetailEffect.ShowEmailComposerError ->
+                                snackbarHostState.showSnackbar(emailComposerErrorText)
                         }
                     }
                 }
@@ -295,6 +327,8 @@ fun XGuardNavHost(
                     state = state,
                     onBack = { popBackOrDashboard(navController) },
                     onDeleteConfirmed = viewModel::onDeleteConfirmed,
+                    onOpenLocationInMaps = viewModel::onOpenLocationInMaps,
+                    onSendEmailReport = viewModel::onSendEmailReport,
                 )
             }
 
@@ -311,6 +345,9 @@ fun XGuardNavHost(
                 val requestNotificationPermission = rememberNotificationPermissionLauncher(
                     onResult = viewModel::refreshReadiness,
                 )
+                val requestLocationPermission = rememberLocationPermissionLauncher(
+                    onResult = viewModel::refreshReadiness,
+                )
                 val launchRingtonePicker = rememberRingtonePickerLauncher(
                     pickerTitle = ringtonePickerTitle,
                     onSoundSelected = viewModel::onAlarmSoundSelected,
@@ -322,6 +359,8 @@ fun XGuardNavHost(
                             SettingsEffect.RequestDeviceAdminActivation -> requestDeviceAdmin()
                             SettingsEffect.RequestNotificationPermission ->
                                 requestNotificationPermission()
+                            SettingsEffect.RequestLocationPermission ->
+                                requestLocationPermission()
                             SettingsEffect.OpenChannelSettings -> {
                                 val currentState = viewModel.uiState.value
                                 val channelId = container.notificationChannelManager.ensureChannel(
@@ -345,11 +384,15 @@ fun XGuardNavHost(
                     onActivateDeviceAdmin = viewModel::onActivateDeviceAdmin,
                     onDeactivateDeviceAdmin = viewModel::onDeactivateDeviceAdmin,
                     onRetentionDaysSelected = viewModel::onRetentionDaysSelected,
+                    onLocationToggled = viewModel::onLocationToggled,
+                    onRequestLocationPermission = viewModel::onRequestLocationPermission,
                     onAlarmToggled = viewModel::onAlarmToggled,
                     onSelectAlarmSound = viewModel::onSelectAlarmSound,
                     onTestAlarm = viewModel::onTestAlarm,
                     onOpenChannelSettings = viewModel::onOpenChannelSettings,
                     onRequestNotificationPermission = viewModel::onRequestNotificationPermission,
+                    onEmailToggled = viewModel::onEmailToggled,
+                    onEmailRecipientSaved = viewModel::onEmailRecipientSaved,
                     onDeleteAllConfirmed = viewModel::onDeleteAllConfirmed,
                     onRefreshReadiness = viewModel::refreshReadiness,
                     onOpenLockScreenSettings = { openSecuritySettings(context) },
@@ -423,6 +466,65 @@ private fun rememberNotificationPermissionLauncher(
         }
     }
 }
+
+@Composable
+private fun rememberLocationPermissionLauncher(
+    onResult: () -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val latestOnResult by rememberUpdatedState(onResult)
+    var hasRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grantResults ->
+        latestOnResult()
+        val grantedAny = grantResults.values.any { it } || hasAnyLocationPermission(context)
+        if (!grantedAny && !shouldShowLocationRationale(activity)) {
+            openAppDetailsSettings(context)
+        }
+    }
+    return {
+        if (!hasAnyLocationPermission(context)) {
+            val shouldShowRationaleBefore = shouldShowLocationRationale(activity)
+            if (hasRequestedOnce && !shouldShowRationaleBefore) {
+                openAppDetailsSettings(context)
+            } else {
+                runCatching {
+                    launcher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                }.onSuccess { hasRequestedOnce = true }
+            }
+        } else {
+            openAppDetailsSettings(context)
+        }
+    }
+}
+
+private fun hasAnyLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+
+private fun shouldShowLocationRationale(activity: Activity?): Boolean =
+    activity != null && (
+        ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) || ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+    )
 
 @Composable
 private fun rememberRingtonePickerLauncher(
@@ -545,6 +647,77 @@ private fun createAppNotificationSettingsIntent(context: Context): Intent =
     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     }
+
+private fun openAppDetailsSettings(context: Context) {
+    startActivityWithFallback(
+        context = context,
+        primaryIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = "package:${context.packageName}".toUri()
+        },
+        fallbackIntent = { Intent(Settings.ACTION_SETTINGS) },
+    )
+}
+
+private fun openLocationInMaps(
+    context: Context,
+    latitude: Double,
+    longitude: Double,
+): Boolean {
+    val formattedLat = String.format(Locale.US, "%.6f", latitude)
+    val formattedLng = String.format(Locale.US, "%.6f", longitude)
+    val geoIntent = Intent(
+        Intent.ACTION_VIEW,
+        "geo:$formattedLat,$formattedLng?q=$formattedLat,$formattedLng(X-Guard)".toUri(),
+    )
+    val webIntent = Intent(
+        Intent.ACTION_VIEW,
+        "https://maps.google.com/?q=$formattedLat,$formattedLng".toUri(),
+    )
+    return tryLaunchResolvableIntent(context, geoIntent) ||
+        tryLaunchResolvableIntent(context, webIntent)
+}
+
+private fun launchEmailComposer(
+    context: Context,
+    emailComposerIntentFactory: EmailComposerIntentFactory,
+    draft: EmailReportDraft,
+    chooserTitle: CharSequence,
+): Boolean {
+    val directIntent = emailComposerIntentFactory.createDirectEmailIntent(draft)
+    if (directIntent.resolveActivity(context.packageManager) == null) {
+        return false
+    }
+    val chooserIntent = emailComposerIntentFactory.createComposerIntent(
+        draft = draft,
+        chooserTitle = chooserTitle,
+    )
+    return launchResolvableOrStart(context, chooserIntent)
+}
+
+private fun tryLaunchResolvableIntent(
+    context: Context,
+    intent: Intent,
+): Boolean {
+    if (intent.resolveActivity(context.packageManager) == null) {
+        return false
+    }
+    return launchResolvableOrStart(context, intent)
+}
+
+private fun launchResolvableOrStart(
+    context: Context,
+    intent: Intent,
+): Boolean {
+    if (context !is Activity) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+}
 
 private fun startActivityWithFallback(
     context: Context,
