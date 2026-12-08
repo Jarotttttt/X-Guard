@@ -46,6 +46,10 @@ import com.xguard.app.service.admin.AndroidDeviceAdminController
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.AndroidSecurityAlarmService
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.camera.AndroidCameraPermissionChecker
+import com.xguard.app.service.camera.AndroidFrontCameraCaptureService
+import com.xguard.app.service.camera.CameraPermissionChecker
+import com.xguard.app.service.camera.FrontCameraCaptureService
 import com.xguard.app.service.location.AndroidLocationCaptureService
 import com.xguard.app.service.location.AndroidLocationPermissionChecker
 import com.xguard.app.service.location.LocationCaptureService
@@ -142,6 +146,19 @@ class XGuardContainer(
         )
     }
 
+    val cameraPermissionChecker: CameraPermissionChecker by lazy {
+        AndroidCameraPermissionChecker(appContext)
+    }
+
+    val frontCameraCaptureService: FrontCameraCaptureService by lazy {
+        AndroidFrontCameraCaptureService(
+            context = appContext,
+            permissionChecker = cameraPermissionChecker,
+            storageManager = evidenceStorageManager,
+            dispatchers = dispatchers,
+        )
+    }
+
     val telegramAlertFormatter: TelegramAlertFormatter by lazy {
         TelegramAlertFormatter()
     }
@@ -196,7 +213,9 @@ class XGuardContainer(
             clock = clock,
             locationPermissionChecker = locationPermissionChecker,
             locationCaptureService = locationCaptureService,
-            scheduleTelegramAlert = telegramAlertScheduler::scheduleAlert,
+            cameraPermissionChecker = cameraPermissionChecker,
+            frontCameraCaptureService = frontCameraCaptureService,
+            telegramAlertEnqueuer = telegramAlertScheduler,
         )
     }
 

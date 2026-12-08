@@ -21,6 +21,7 @@ import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.SecuritySettings
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
@@ -160,7 +161,7 @@ class XGuardDeviceAdminReceiverTest {
         dispatchViaBroadcast(failReceiver, Intent(DeviceAdminReceiver.ACTION_PASSWORD_FAILED))
         val failPending = shadowOf(failReceiver).originalPendingResult
         assertNotNull(failPending)
-        app.testDispatcher.scheduler.advanceTimeBy(7_999L)
+        app.testDispatcher.scheduler.advanceTimeBy(8_999L)
         app.testDispatcher.scheduler.runCurrent()
         assertFalse(shadowOf(failPending).future.isDone)
 
@@ -281,7 +282,11 @@ class XGuardDeviceAdminReceiverTest {
         assertTrue(shadowOf(successPending).future.isDone)
         assertFalse(shadowOf(failPending).future.isDone)
 
-        app.testDispatcher.scheduler.advanceTimeBy(3_000L)
+        app.testDispatcher.scheduler.advanceTimeBy(3_999L)
+        app.testDispatcher.scheduler.runCurrent()
+        assertFalse(shadowOf(failPending).future.isDone)
+
+        app.testDispatcher.scheduler.advanceTimeBy(1L)
         app.testDispatcher.scheduler.runCurrent()
         assertTrue(shadowOf(failPending).future.isDone)
     }
@@ -534,6 +539,20 @@ class XGuardDeviceAdminReceiverTest {
             }
             return Result.success(Unit)
         }
+
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> {
+            storedEvents[id]?.let { existing ->
+                storedEvents[id] = existing.copy(photoPath = photoPath, photoStatus = photoStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
 
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> {
             markUnlockedCalls.add(sinceTimestamp to unlockedAt)

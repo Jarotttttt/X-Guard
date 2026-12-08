@@ -4,6 +4,7 @@ import com.xguard.app.core.common.Clock
 import com.xguard.app.core.common.suspendRunCatching
 import com.xguard.app.core.notifications.NotificationPermissionChecker
 import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
 import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.TelegramAlertStatus
@@ -11,9 +12,13 @@ import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.repository.SettingsRepository
 import com.xguard.app.service.admin.DeviceAdminController
 import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.service.camera.CameraCaptureResult
+import com.xguard.app.service.camera.CameraPermissionChecker
+import com.xguard.app.service.camera.FrontCameraCaptureService
 import com.xguard.app.service.location.LocationCaptureService
 import com.xguard.app.service.location.LocationPermissionChecker
 import com.xguard.app.service.location.LocationSnapshot
+import com.xguard.app.worker.telegram.TelegramAlertEnqueuer
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,8 +32,10 @@ class HandleFailedAuthAttemptUseCase(
     private val clock: Clock,
     private val locationPermissionChecker: LocationPermissionChecker = DefaultDisabledLocationPermissionChecker,
     private val locationCaptureService: LocationCaptureService = DefaultNoOpLocationCaptureService,
+    private val cameraPermissionChecker: CameraPermissionChecker = DefaultDisabledCameraPermissionChecker,
+    private val frontCameraCaptureService: FrontCameraCaptureService = DefaultNoOpFrontCameraCaptureService,
+    private val telegramAlertEnqueuer: TelegramAlertEnqueuer = DefaultNoOpTelegramAlertEnqueuer,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val scheduleTelegramAlert: (String) -> Unit = {},
 ) {
     suspend operator fun invoke(): Result<IntrusionEvent?> = suspendRunCatching {
         val settings = settingsRepository.getCurrentSettings().getOrThrow()
@@ -60,6 +67,11 @@ class HandleFailedAuthAttemptUseCase(
             !canPostNotifications -> AlarmStatus.PERMISSION_DENIED
             else -> AlarmStatus.FAILED
         }
+        val initialPhotoStatus = if (settings.cameraEnabled) {
+            PhotoStatus.UNAVAILABLE
+        } else {
+            PhotoStatus.NOT_ENABLED
+        }
         val initialTelegramStatus =
             if (settings.telegramEnabled &&
                 !settings.telegramBotToken.isNullOrBlank() &&
@@ -81,14 +93,25 @@ class HandleFailedAuthAttemptUseCase(
             locationTimestamp = null,
             locationSource = null,
             photoPath = null,
-            photoStatus = PhotoStatus.NOT_ENABLED,
+            photoStatus = initialPhotoStatus,
             alarmStatus = initialAlarmStatus,
             telegramStatus = initialTelegramStatus,
         )
 
-        // Write-first: persist event before attempting alarm delivery or location capture so evidence is never lost.
+        // 1. Write-first Room insert so evidence exists even if subsequent capture steps abort.
         intrusionRepository.insertEvent(event).getOrThrow()
 
+        // 2. Location (bounded 1,500 ms).
+        if (settings.locationEnabled) {
+            event = captureAndUpdateLocation(event)
+        }
+
+        // 3. Front camera capture (bounded 4,000 ms).
+        if (settings.cameraEnabled) {
+            event = captureAndUpdateFrontPhoto(event = event, capturedAt = now)
+        }
+
+        // 4. Local security alarm.
         if (settings.alarmEnabled && canPostNotifications) {
             val alarmTriggered = try {
                 securityAlarmService.triggerSecurityAlarm(
@@ -109,13 +132,10 @@ class HandleFailedAuthAttemptUseCase(
             }
         }
 
-        if (settings.locationEnabled) {
-            event = captureAndUpdateLocation(event)
-        }
-
+        // 5. Automatic Telegram alert enqueue via WorkManager.
         if (initialTelegramStatus == TelegramAlertStatus.PENDING) {
             try {
-                scheduleTelegramAlert(event.id)
+                telegramAlertEnqueuer.enqueueAlert(event.id)
             } catch (cancellationException: CancellationException) {
                 throw cancellationException
             } catch (_: Throwable) {
@@ -190,6 +210,95 @@ class HandleFailedAuthAttemptUseCase(
         }
     }
 
+    private suspend fun captureAndUpdateFrontPhoto(
+        event: IntrusionEvent,
+        capturedAt: Long,
+    ): IntrusionEvent {
+        if (!cameraPermissionChecker.hasCameraPermission() || !cameraPermissionChecker.hasFrontCamera()) {
+            val updated = safeUpdatePhoto(
+                eventId = event.id,
+                photoPath = null,
+                photoStatus = PhotoStatus.UNAVAILABLE,
+            )
+            return if (updated) {
+                event.copy(photoPath = null, photoStatus = PhotoStatus.UNAVAILABLE)
+            } else {
+                event
+            }
+        }
+
+        val captureResult = try {
+            withTimeoutOrNull(CAMERA_CAPTURE_TIMEOUT_MILLIS) {
+                frontCameraCaptureService.captureFrontPhoto(
+                    eventId = event.id,
+                    timestamp = capturedAt,
+                )
+            }
+        } catch (cancellationException: CancellationException) {
+            throw cancellationException
+        } catch (_: Throwable) {
+            null
+        }
+
+        return when (captureResult) {
+            is CameraCaptureResult.Captured -> {
+                safeInsertEvidenceFile(
+                    EvidenceFile(
+                        id = UUID.randomUUID().toString(),
+                        eventId = event.id,
+                        filePath = captureResult.filePath,
+                        mimeType = captureResult.mimeType,
+                        fileSize = captureResult.fileSize,
+                        createdAt = capturedAt,
+                    ),
+                )
+                val updated = safeUpdatePhoto(
+                    eventId = event.id,
+                    photoPath = captureResult.filePath,
+                    photoStatus = PhotoStatus.CAPTURED,
+                )
+                if (updated) {
+                    event.copy(
+                        photoPath = captureResult.filePath,
+                        photoStatus = PhotoStatus.CAPTURED,
+                    )
+                } else {
+                    event
+                }
+            }
+
+            CameraCaptureResult.PermissionDenied,
+            is CameraCaptureResult.Unavailable,
+            -> {
+                val updated = safeUpdatePhoto(
+                    eventId = event.id,
+                    photoPath = null,
+                    photoStatus = PhotoStatus.UNAVAILABLE,
+                )
+                if (updated) {
+                    event.copy(photoPath = null, photoStatus = PhotoStatus.UNAVAILABLE)
+                } else {
+                    event
+                }
+            }
+
+            is CameraCaptureResult.Failed,
+            null,
+            -> {
+                val updated = safeUpdatePhoto(
+                    eventId = event.id,
+                    photoPath = null,
+                    photoStatus = PhotoStatus.FAILED,
+                )
+                if (updated) {
+                    event.copy(photoPath = null, photoStatus = PhotoStatus.FAILED)
+                } else {
+                    event
+                }
+            }
+        }
+    }
+
     private suspend fun safeUpdateLocation(
         eventId: String,
         latitude: Double?,
@@ -212,8 +321,33 @@ class HandleFailedAuthAttemptUseCase(
         false
     }
 
+    private suspend fun safeUpdatePhoto(
+        eventId: String,
+        photoPath: String?,
+        photoStatus: PhotoStatus,
+    ): Boolean = try {
+        intrusionRepository.updatePhoto(
+            id = eventId,
+            photoPath = photoPath,
+            photoStatus = photoStatus,
+        ).isSuccess
+    } catch (cancellationException: CancellationException) {
+        throw cancellationException
+    } catch (_: Throwable) {
+        false
+    }
+
+    private suspend fun safeInsertEvidenceFile(evidenceFile: EvidenceFile): Boolean = try {
+        intrusionRepository.insertEvidenceFile(evidenceFile).isSuccess
+    } catch (cancellationException: CancellationException) {
+        throw cancellationException
+    } catch (_: Throwable) {
+        false
+    }
+
     private companion object {
-        const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 2_000L
+        const val LOCATION_CAPTURE_TIMEOUT_MILLIS = 1_500L
+        const val CAMERA_CAPTURE_TIMEOUT_MILLIS = 4_000L
 
         val DefaultDisabledLocationPermissionChecker = object : LocationPermissionChecker {
             override fun hasAnyLocationPermission(): Boolean = false
@@ -223,5 +357,17 @@ class HandleFailedAuthAttemptUseCase(
         val DefaultNoOpLocationCaptureService = object : LocationCaptureService {
             override suspend fun getLastKnownLocation(): LocationSnapshot? = null
         }
+
+        val DefaultDisabledCameraPermissionChecker = object : CameraPermissionChecker {
+            override fun hasCameraPermission(): Boolean = false
+            override fun hasFrontCamera(): Boolean = false
+        }
+
+        val DefaultNoOpFrontCameraCaptureService = object : FrontCameraCaptureService {
+            override suspend fun captureFrontPhoto(eventId: String, timestamp: Long): CameraCaptureResult =
+                CameraCaptureResult.Unavailable("Kamera tidak dikonfigurasi")
+        }
+
+        val DefaultNoOpTelegramAlertEnqueuer = TelegramAlertEnqueuer { }
     }
 }

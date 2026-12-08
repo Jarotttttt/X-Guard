@@ -11,7 +11,12 @@ import java.util.concurrent.TimeUnit
 
 class TelegramAlertScheduler(
     private val workManager: WorkManager,
-) {
+) : TelegramAlertEnqueuer {
+
+    override fun enqueueAlert(eventId: String) {
+        scheduleAlert(eventId)
+    }
+
     fun scheduleAlert(eventId: String) {
         val trimmedId = eventId.trim()
         if (trimmedId.isEmpty()) return

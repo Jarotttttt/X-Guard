@@ -6,6 +6,7 @@ import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.DateFilter
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.repository.IntrusionRepository
 import com.xguard.app.domain.usecase.DateFilterRangeResolver
 import com.xguard.app.domain.usecase.GetHistoryUseCase
@@ -232,6 +233,13 @@ class HistoryViewModelTest {
             id: String,
             status: com.xguard.app.domain.model.TelegramAlertStatus,
         ): Result<Unit> = Result.success(Unit)
+        override suspend fun updatePhoto(
+            id: String,
+            photoPath: String?,
+            photoStatus: PhotoStatus,
+        ): Result<Unit> = Result.success(Unit)
+        override suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit> =
+            Result.success(Unit)
         override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
             Result.success(Unit)
         override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =

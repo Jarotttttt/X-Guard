@@ -221,6 +221,38 @@ class XGuardDatabaseTest {
         assertEquals(TelegramAlertStatus.SENT.name, intrusionEventDao.getEventById("e1")?.emailStatus)
     }
 
+    @Test
+    fun `updatePhoto persists photoPath and photoStatus only to target event`() = runTest {
+        intrusionEventDao.insertEvent(createEventEntity(id = "e1", timestamp = 1_000L))
+        intrusionEventDao.insertEvent(createEventEntity(id = "e2", timestamp = 2_000L))
+
+        intrusionEventDao.updatePhoto(
+            id = "e1",
+            photoPath = "/data/user/0/com.xguard.app/files/evidence/photos/event_e1_1000.jpg",
+            photoStatus = PhotoStatus.CAPTURED.name,
+        )
+
+        val updated = intrusionEventDao.getEventById("e1")
+        assertEquals(
+            "/data/user/0/com.xguard.app/files/evidence/photos/event_e1_1000.jpg",
+            updated?.photoPath,
+        )
+        assertEquals(PhotoStatus.CAPTURED.name, updated?.photoStatus)
+
+        val untouched = intrusionEventDao.getEventById("e2")
+        assertNull(untouched?.photoPath)
+        assertEquals(PhotoStatus.NOT_ENABLED.name, untouched?.photoStatus)
+
+        intrusionEventDao.updatePhoto(
+            id = "e1",
+            photoPath = null,
+            photoStatus = PhotoStatus.FAILED.name,
+        )
+        val cleared = intrusionEventDao.getEventById("e1")
+        assertNull(cleared?.photoPath)
+        assertEquals(PhotoStatus.FAILED.name, cleared?.photoStatus)
+    }
+
     private fun createEventEntity(
         id: String,
         timestamp: Long,

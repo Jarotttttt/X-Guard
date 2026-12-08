@@ -3,6 +3,7 @@ package com.xguard.app.domain.repository
 import com.xguard.app.domain.model.AlarmStatus
 import com.xguard.app.domain.model.EvidenceFile
 import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
 import com.xguard.app.domain.model.TelegramAlertStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -22,6 +23,8 @@ interface IntrusionRepository {
         locationSource: String?,
     ): Result<Unit>
     suspend fun updateTelegramStatus(id: String, status: TelegramAlertStatus): Result<Unit>
+    suspend fun updatePhoto(id: String, photoPath: String?, photoStatus: PhotoStatus): Result<Unit>
+    suspend fun insertEvidenceFile(evidenceFile: EvidenceFile): Result<Unit>
     suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit>
     suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>>
     suspend fun deleteEvent(id: String): Result<Unit>
