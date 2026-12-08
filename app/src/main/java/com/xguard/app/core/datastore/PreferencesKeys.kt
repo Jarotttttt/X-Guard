@@ -12,6 +12,7 @@ object PreferencesKeys {
     val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
     val ALARM_SOUND_URI = stringPreferencesKey("alarm_sound_uri")
     val ALARM_CHANNEL_VERSION = intPreferencesKey("alarm_channel_version")
+    val ALARM_DURATION_MINUTES = intPreferencesKey("alarm_duration_minutes")
     val RETENTION_DAYS = intPreferencesKey("retention_days")
     val SESSION_FAILED_ATTEMPTS = intPreferencesKey("session_failed_attempts")
     val SESSION_STARTED_AT = longPreferencesKey("session_started_at")

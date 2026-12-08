@@ -28,6 +28,8 @@ data class SettingsUiState(
     val alarmEnabled: Boolean = true,
     val alarmSoundUri: String? = null,
     val alarmChannelVersion: Int = 1,
+    val alarmDurationMinutes: Int = SecuritySettings.DEFAULT_ALARM_DURATION_MINUTES,
+    val isAlarmRinging: Boolean = false,
     val cameraEnabled: Boolean = false,
     val cameraCaptureMode: CameraCaptureMode = CameraCaptureMode.FRONT,
     val hasCameraPermission: Boolean = false,

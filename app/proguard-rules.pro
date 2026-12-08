@@ -2,8 +2,9 @@
 -keep class com.xguard.app.worker.maintenance.RetentionCleanupWorker { *; }
 -keep class com.xguard.app.worker.telegram.TelegramAlertWorker { *; }
 
-# Keep DeviceAdminReceiver and Room database/entity classes
+# Keep DeviceAdminReceiver, StopAlarmReceiver, and Room database/entity classes
 -keep class com.xguard.app.service.admin.XGuardDeviceAdminReceiver { *; }
+-keep class com.xguard.app.service.alarm.StopAlarmReceiver { *; }
 -keep class com.xguard.app.data.local.database.** { *; }
 -keep class com.xguard.app.data.local.entity.** { *; }
 

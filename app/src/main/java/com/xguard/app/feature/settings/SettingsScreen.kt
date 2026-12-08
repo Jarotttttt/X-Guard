@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,6 +105,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onCameraCaptureModeSelected: (CameraCaptureMode) -> Unit = {},
     onAlarmSoundPicked: (String?) -> Unit = {},
+    onAlarmDurationSelected: (Int) -> Unit = {},
+    onStopAlarm: () -> Unit = {},
     onResetTelegramDialogState: () -> Unit = {},
     onOpenLockScreenSettings: (() -> Unit)? = null,
 ) {
@@ -400,7 +405,9 @@ fun SettingsScreen(
                 alarmSoundLabel = resolveAlarmSoundLabel(context = context, soundUri = state.alarmSoundUri),
                 onAlarmToggled = onAlarmToggled,
                 onSelectAlarmSound = { showAlarmSoundDialog = true },
+                onAlarmDurationSelected = onAlarmDurationSelected,
                 onTestAlarm = onTestAlarm,
+                onStopAlarm = onStopAlarm,
                 onOpenChannelSettings = onOpenChannelSettings,
                 onRequestNotificationPermission = onRequestNotificationPermission,
                 onTelegramToggled = onTelegramToggled,
@@ -859,13 +866,16 @@ private fun EvidenceSettingsSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlertsSettingsSection(
     state: SettingsUiState,
     alarmSoundLabel: String,
     onAlarmToggled: (Boolean) -> Unit,
     onSelectAlarmSound: () -> Unit,
+    onAlarmDurationSelected: (Int) -> Unit,
     onTestAlarm: () -> Unit,
+    onStopAlarm: () -> Unit,
     onOpenChannelSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onTelegramToggled: (Boolean) -> Unit,
@@ -890,6 +900,38 @@ private fun AlertsSettingsSection(
                 onClick = onSelectAlarmSound,
             )
 
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_alarm_duration_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_alarm_duration_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SecuritySettings.ALLOWED_ALARM_DURATION_MINUTES.forEach { minutes ->
+                        val label = if (minutes == SecuritySettings.ALARM_DURATION_CONTINUOUS) {
+                            stringResource(R.string.settings_alarm_duration_continuous)
+                        } else {
+                            stringResource(R.string.settings_alarm_duration_minutes, minutes)
+                        }
+                        FilterChip(
+                            selected = state.alarmDurationMinutes == minutes,
+                            onClick = { onAlarmDurationSelected(minutes) },
+                            label = { Text(text = label) },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = onTestAlarm,
                 enabled = !state.isTestingAlarm,
@@ -898,6 +940,28 @@ private fun AlertsSettingsSection(
                     .defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(text = stringResource(R.string.settings_action_test_alarm))
+            }
+
+            if (state.isAlarmRinging) {
+                Button(
+                    onClick = onStopAlarm,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = XGuardIcons.Stop,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(20.dp),
+                    )
+                    Text(text = stringResource(R.string.settings_action_stop_alarm))
+                }
             }
 
             OutlinedButton(
