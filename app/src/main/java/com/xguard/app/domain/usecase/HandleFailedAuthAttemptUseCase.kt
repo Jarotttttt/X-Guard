@@ -47,8 +47,21 @@ class HandleFailedAuthAttemptUseCase(
         val dpmCount = try {
             adminController.getCurrentFailedPasswordAttempts()
         } catch (_: SecurityException) {
-            0
+            -1
         }
+
+        // Ignore duplicate OEM broadcasts for the same attempt counter (e.g. Android/XOS sending
+        // multiple ACTION_PASSWORD_FAILED callbacks for a single failed unlock).
+        if (dpmCount > 0 && dpmCount <= settings.sessionFailedAttempts) {
+            return@suspendRunCatching null
+        }
+
+        // If the device is already unlocked and DPM has reset to 0, ignore any stale/trailing
+        // failed broadcast instead of fabricating a phantom (sessionFailedAttempts + 1) event.
+        if (dpmCount == 0 && !adminController.isDeviceLocked()) {
+            return@suspendRunCatching null
+        }
+
         val effectiveAttempts = if (dpmCount > 0) dpmCount else settings.sessionFailedAttempts + 1
 
         val now = clock.nowMillis()

@@ -2,7 +2,6 @@ package com.xguard.app.feature.history
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,14 +34,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -357,52 +352,25 @@ fun HistoryScreen(
                             key = { it.id },
                         ) { event ->
                             val isSelected = event.id in state.selectedEventIds
-                            if (state.isSelectionMode) {
-                                HistoryEventCard(
-                                    event = event,
-                                    isSelectionMode = true,
-                                    isSelected = isSelected,
-                                    onClick = { onToggleEventSelection(event.id) },
-                                    onLongClick = { onToggleEventSelection(event.id) },
-                                )
-                            } else {
-                                val dismissState = rememberSwipeToDismissBoxState()
-                                LaunchedEffect(dismissState.currentValue) {
-                                    if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
-                                        onDeleteSingleEvent(event.id)
+                            HistoryEventCard(
+                                event = event,
+                                isSelectionMode = state.isSelectionMode,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (state.isSelectionMode) {
+                                        onToggleEventSelection(event.id)
+                                    } else {
+                                        onEventClick(event.id)
                                     }
-                                }
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    enableDismissFromStartToEnd = false,
-                                    enableDismissFromEndToStart = true,
-                                    backgroundContent = {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(MaterialTheme.shapes.medium)
-                                                .background(MaterialTheme.colorScheme.errorContainer)
-                                                .padding(horizontal = 24.dp),
-                                            contentAlignment = Alignment.CenterEnd,
-                                        ) {
-                                            Icon(
-                                                imageVector = XGuardIcons.Delete,
-                                                contentDescription = stringResource(R.string.history_swipe_delete_cd),
-                                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                modifier = Modifier.size(24.dp),
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    HistoryEventCard(
-                                        event = event,
-                                        isSelectionMode = false,
-                                        isSelected = false,
-                                        onClick = { onEventClick(event.id) },
-                                        onLongClick = { onEnterSelectionMode(event.id) },
-                                    )
-                                }
-                            }
+                                },
+                                onLongClick = {
+                                    if (state.isSelectionMode) {
+                                        onToggleEventSelection(event.id)
+                                    } else {
+                                        onEnterSelectionMode(event.id)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
