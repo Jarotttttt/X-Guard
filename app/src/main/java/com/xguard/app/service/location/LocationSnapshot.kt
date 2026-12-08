@@ -13,6 +13,7 @@ data class LocationSnapshot(
     companion object {
         const val STALE_THRESHOLD_MILLIS: Long = 15 * 60 * 1_000L
         const val SOURCE_FUSED_LAST_KNOWN: String = "Fused Last Known"
+        const val SOURCE_FUSED_CURRENT: String = "Fused Current"
         const val SOURCE_UNAVAILABLE: String = "Unavailable"
         const val SOURCE_PERMISSION_DENIED: String = "Permission Denied"
     }

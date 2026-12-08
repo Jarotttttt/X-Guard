@@ -23,6 +23,7 @@ data class SettingsUiState(
     val locationEnabled: Boolean = false,
     val hasAnyLocationPermission: Boolean = false,
     val hasFineLocationPermission: Boolean = false,
+    val hasBackgroundLocationPermission: Boolean = true,
     val alarmEnabled: Boolean = true,
     val alarmSoundUri: String? = null,
     val alarmChannelVersion: Int = 1,

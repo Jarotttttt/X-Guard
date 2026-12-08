@@ -220,6 +220,33 @@ class AndroidLocationCaptureServiceTest {
     }
 
     @Test
+    fun `falls back to Fused getCurrentLocation when Fused lastLocation is null`() = runTest {
+        val freshLocation = createLocation(
+            provider = "fused",
+            lat = -6.1751,
+            lon = 106.8650,
+            time = 12_000L,
+            accuracy = 18.0f,
+        )
+        val service = AndroidLocationCaptureService(
+            context = app,
+            permissionChecker = FakePermissionChecker(any = true, fine = true),
+            fusedLocationTaskProvider = { Tasks.forResult(null) },
+            fusedCurrentLocationTaskProvider = { Tasks.forResult(freshLocation) },
+            locationManager = locationManager,
+        )
+
+        val snapshot = service.getLastKnownLocation()
+
+        assertNotNull(snapshot)
+        assertEquals(-6.1751, snapshot!!.latitude, 0.0001)
+        assertEquals(106.8650, snapshot.longitude, 0.0001)
+        assertEquals(18.0f, snapshot.accuracy)
+        assertEquals(12_000L, snapshot.timestamp)
+        assertEquals(LocationSnapshot.SOURCE_FUSED_CURRENT, snapshot.source)
+    }
+
+    @Test
     fun `rethrows CancellationException when caller coroutine is cancelled`() = runTest {
         val pendingSource = TaskCompletionSource<Location?>()
         val service = AndroidLocationCaptureService(

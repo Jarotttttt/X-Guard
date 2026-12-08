@@ -478,6 +478,21 @@ private fun rememberLocationPermissionLauncher(
             openAppDetailsSettings(context)
         }
     }
+    val backgroundLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        latestOnResult()
+        if (!isGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val shouldShowRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                )
+            if (!shouldShowRationale) {
+                openAppDetailsSettings(context)
+            }
+        }
+    }
     return {
         if (!hasAnyLocationPermission(context)) {
             val shouldShowRationaleBefore = shouldShowLocationRationale(activity)
@@ -492,6 +507,18 @@ private fun rememberLocationPermissionLauncher(
                         ),
                     )
                 }.onSuccess { hasRequestedOnce = true }
+            }
+        } else if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }.onFailure {
+                openAppDetailsSettings(context)
             }
         } else {
             openAppDetailsSettings(context)
