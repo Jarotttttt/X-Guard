@@ -1,0 +1,248 @@
+package com.xguard.app
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.room.Room
+import androidx.work.WorkManager
+import com.xguard.app.core.common.Clock
+import com.xguard.app.core.common.DefaultDispatchersProvider
+import com.xguard.app.core.common.DispatchersProvider
+import com.xguard.app.core.common.SystemClock
+import com.xguard.app.core.datastore.SettingsDataStoreFactory
+import com.xguard.app.core.notifications.AndroidNotificationPermissionChecker
+import com.xguard.app.core.notifications.NotificationChannelManager
+import com.xguard.app.core.notifications.NotificationPermissionChecker
+import com.xguard.app.data.local.database.XGuardDatabase
+import com.xguard.app.data.repository.IntrusionRepositoryImpl
+import com.xguard.app.data.repository.SettingsRepositoryImpl
+import com.xguard.app.data.storage.EvidenceStorageManager
+import com.xguard.app.domain.repository.IntrusionRepository
+import com.xguard.app.domain.repository.SettingsRepository
+import com.xguard.app.domain.usecase.DateFilterRangeResolver
+import com.xguard.app.domain.usecase.DeleteAllDataUseCase
+import com.xguard.app.domain.usecase.DeleteEventUseCase
+import com.xguard.app.domain.usecase.GetHistoryUseCase
+import com.xguard.app.domain.usecase.HandleFailedAuthAttemptUseCase
+import com.xguard.app.domain.usecase.HandleSucceededAuthUseCase
+import com.xguard.app.domain.usecase.ResolveProtectionStateUseCase
+import com.xguard.app.domain.usecase.RunRetentionCleanupUseCase
+import com.xguard.app.domain.usecase.TestSecurityAlarmUseCase
+import com.xguard.app.feature.dashboard.DashboardViewModel
+import com.xguard.app.feature.event_detail.EventDetailViewModel
+import com.xguard.app.feature.history.HistoryViewModel
+import com.xguard.app.feature.onboarding.OnboardingViewModel
+import com.xguard.app.feature.settings.SettingsViewModel
+import com.xguard.app.service.admin.AndroidDeviceAdminController
+import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.alarm.AndroidSecurityAlarmService
+import com.xguard.app.service.alarm.SecurityAlarmService
+import com.xguard.app.worker.maintenance.RetentionScheduler
+import com.xguard.app.worker.maintenance.XGuardWorkerFactory
+import kotlinx.coroutines.CoroutineScope
+
+class XGuardContainer(
+    context: Context,
+    val applicationScope: CoroutineScope,
+) {
+    private val appContext: Context = context.applicationContext ?: context
+
+    val clock: Clock = SystemClock
+    val dispatchers: DispatchersProvider = DefaultDispatchersProvider
+
+    val settingsDataStore: DataStore<Preferences> by lazy {
+        SettingsDataStoreFactory.create(
+            context = appContext,
+            scope = applicationScope,
+        )
+    }
+
+    val database: XGuardDatabase by lazy {
+        Room.databaseBuilder(
+            appContext,
+            XGuardDatabase::class.java,
+            XGuardDatabase.DATABASE_NAME,
+        ).build()
+    }
+
+    val evidenceStorageManager: EvidenceStorageManager by lazy {
+        EvidenceStorageManager(appContext.filesDir)
+    }
+
+    val intrusionRepository: IntrusionRepository by lazy {
+        IntrusionRepositoryImpl(
+            intrusionEventDao = database.intrusionEventDao(),
+            evidenceFileDao = database.evidenceFileDao(),
+            storageManager = evidenceStorageManager,
+            dispatchers = dispatchers,
+        )
+    }
+
+    val settingsRepository: SettingsRepository by lazy {
+        SettingsRepositoryImpl(
+            dataStore = settingsDataStore,
+            dispatchers = dispatchers,
+        )
+    }
+
+    val deviceAdminController: DeviceAdminController by lazy {
+        AndroidDeviceAdminController(appContext)
+    }
+
+    val notificationPermissionChecker: NotificationPermissionChecker by lazy {
+        AndroidNotificationPermissionChecker(appContext)
+    }
+
+    val notificationChannelManager: NotificationChannelManager by lazy {
+        NotificationChannelManager(appContext)
+    }
+
+    val securityAlarmService: SecurityAlarmService by lazy {
+        AndroidSecurityAlarmService(
+            context = appContext,
+            channelManager = notificationChannelManager,
+            permissionChecker = notificationPermissionChecker,
+        )
+    }
+
+    val resolveProtectionStateUseCase: ResolveProtectionStateUseCase by lazy {
+        ResolveProtectionStateUseCase(
+            adminController = deviceAdminController,
+            notificationPermissionChecker = notificationPermissionChecker,
+        )
+    }
+
+    val testSecurityAlarmUseCase: TestSecurityAlarmUseCase by lazy {
+        TestSecurityAlarmUseCase(
+            settingsRepository = settingsRepository,
+            notificationPermissionChecker = notificationPermissionChecker,
+            securityAlarmService = securityAlarmService,
+        )
+    }
+
+    val handleFailedAuthAttemptUseCase: HandleFailedAuthAttemptUseCase by lazy {
+        HandleFailedAuthAttemptUseCase(
+            settingsRepository = settingsRepository,
+            intrusionRepository = intrusionRepository,
+            adminController = deviceAdminController,
+            notificationPermissionChecker = notificationPermissionChecker,
+            securityAlarmService = securityAlarmService,
+            clock = clock,
+        )
+    }
+
+    val handleSucceededAuthUseCase: HandleSucceededAuthUseCase by lazy {
+        HandleSucceededAuthUseCase(
+            settingsRepository = settingsRepository,
+            intrusionRepository = intrusionRepository,
+            clock = clock,
+        )
+    }
+
+    val dateFilterRangeResolver: DateFilterRangeResolver by lazy {
+        DateFilterRangeResolver(clock = clock)
+    }
+
+    val getHistoryUseCase: GetHistoryUseCase by lazy {
+        GetHistoryUseCase(
+            intrusionRepository = intrusionRepository,
+            rangeResolver = dateFilterRangeResolver,
+        )
+    }
+
+    val deleteEventUseCase: DeleteEventUseCase by lazy {
+        DeleteEventUseCase(intrusionRepository = intrusionRepository)
+    }
+
+    val deleteAllDataUseCase: DeleteAllDataUseCase by lazy {
+        DeleteAllDataUseCase(
+            intrusionRepository = intrusionRepository,
+            settingsRepository = settingsRepository,
+            securityAlarmService = securityAlarmService,
+            deviceAdminController = deviceAdminController,
+        )
+    }
+
+    val runRetentionCleanupUseCase: RunRetentionCleanupUseCase by lazy {
+        RunRetentionCleanupUseCase(
+            settingsRepository = settingsRepository,
+            intrusionRepository = intrusionRepository,
+            clock = clock,
+        )
+    }
+
+    val workerFactory: XGuardWorkerFactory by lazy {
+        XGuardWorkerFactory(runRetentionCleanupUseCase = runRetentionCleanupUseCase)
+    }
+
+    val retentionScheduler: RetentionScheduler by lazy {
+        RetentionScheduler(workManager = WorkManager.getInstance(appContext))
+    }
+
+    val onboardingViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                OnboardingViewModel(
+                    settingsRepository = settingsRepository,
+                    deviceAdminController = deviceAdminController,
+                    notificationPermissionChecker = notificationPermissionChecker,
+                    testSecurityAlarmUseCase = testSecurityAlarmUseCase,
+                )
+            }
+        }
+    }
+
+    val dashboardViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                DashboardViewModel(
+                    settingsRepository = settingsRepository,
+                    intrusionRepository = intrusionRepository,
+                    resolveProtectionStateUseCase = resolveProtectionStateUseCase,
+                    deviceAdminController = deviceAdminController,
+                    notificationPermissionChecker = notificationPermissionChecker,
+                )
+            }
+        }
+    }
+
+    val historyViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                HistoryViewModel(
+                    getHistoryUseCase = getHistoryUseCase,
+                )
+            }
+        }
+    }
+
+    fun eventDetailViewModelFactory(eventId: String): ViewModelProvider.Factory =
+        viewModelFactory {
+            initializer {
+                EventDetailViewModel(
+                    eventId = eventId,
+                    intrusionRepository = intrusionRepository,
+                    deleteEventUseCase = deleteEventUseCase,
+                )
+            }
+        }
+
+    val settingsViewModelFactory: ViewModelProvider.Factory by lazy {
+        viewModelFactory {
+            initializer {
+                SettingsViewModel(
+                    settingsRepository = settingsRepository,
+                    deleteAllDataUseCase = deleteAllDataUseCase,
+                    testSecurityAlarmUseCase = testSecurityAlarmUseCase,
+                    notificationChannelManager = notificationChannelManager,
+                    retentionScheduler = retentionScheduler,
+                    deviceAdminController = deviceAdminController,
+                    notificationPermissionChecker = notificationPermissionChecker,
+                )
+            }
+        }
+    }
+}

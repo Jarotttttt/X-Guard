@@ -1,0 +1,557 @@
+package com.xguard.app.domain.usecase
+
+import android.content.Intent
+import com.xguard.app.core.common.Clock
+import com.xguard.app.core.common.DataError
+import com.xguard.app.core.notifications.NotificationPermissionChecker
+import com.xguard.app.domain.model.AlarmStatus
+import com.xguard.app.domain.model.EmailStatus
+import com.xguard.app.domain.model.EvidenceFile
+import com.xguard.app.domain.model.IntrusionEvent
+import com.xguard.app.domain.model.PhotoStatus
+import com.xguard.app.domain.model.SecuritySettings
+import com.xguard.app.domain.repository.IntrusionRepository
+import com.xguard.app.domain.repository.SettingsRepository
+import com.xguard.app.service.admin.DeviceAdminController
+import com.xguard.app.service.alarm.SecurityAlarmService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HandleFailedAuthAttemptUseCaseTest {
+
+    @Test
+    fun `ignores attempt completely when protectionEnabled is false`() = runTest {
+        val settingsRepo = FakeSettingsRepository(
+            initialSettings = SecuritySettings(
+                protectionEnabled = false,
+                attemptThreshold = 1,
+                alarmEnabled = true,
+            ),
+        )
+        val intrusionRepo = FakeIntrusionRepository()
+        val adminController = FakeDeviceAdminController(failedAttempts = 5)
+        val alarmService = FakeSecurityAlarmService()
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = settingsRepo,
+            intrusionRepository = intrusionRepo,
+            adminController = adminController,
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = alarmService,
+            clock = FakeClock(10_000L),
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        assertNull(result.getOrNull())
+        assertEquals(0, adminController.failedAttemptsCalls)
+        assertTrue(settingsRepo.recordCalls.isEmpty())
+        assertTrue(intrusionRepo.insertedEvents.isEmpty())
+        assertTrue(alarmService.triggerCalls.isEmpty())
+    }
+
+    @Test
+    fun `records session count and sessionStartedAt without inserting event when below threshold`() = runTest {
+        val settingsRepo = FakeSettingsRepository(
+            initialSettings = SecuritySettings(
+                protectionEnabled = true,
+                attemptThreshold = 3,
+                sessionFailedAttempts = 0,
+                sessionStartedAt = null,
+            ),
+        )
+        val intrusionRepo = FakeIntrusionRepository()
+        val adminController = FakeDeviceAdminController(failedAttempts = 1)
+        val alarmService = FakeSecurityAlarmService()
+        val clock = FakeClock(1_000L)
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = settingsRepo,
+            intrusionRepository = intrusionRepo,
+            adminController = adminController,
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = alarmService,
+            clock = clock,
+        )
+
+        val firstResult = useCase()
+        assertTrue(firstResult.isSuccess)
+        assertNull(firstResult.getOrNull())
+        assertEquals(listOf(1 to 1_000L), settingsRepo.recordCalls)
+        assertEquals(1, settingsRepo.current.sessionFailedAttempts)
+        assertEquals(1_000L, settingsRepo.current.sessionStartedAt)
+
+        adminController.failedAttempts = 2
+        clock.now = 2_500L
+        val secondResult = useCase()
+        assertTrue(secondResult.isSuccess)
+        assertNull(secondResult.getOrNull())
+        assertEquals(listOf(1 to 1_000L, 2 to 2_500L), settingsRepo.recordCalls)
+        assertEquals(2, settingsRepo.current.sessionFailedAttempts)
+        assertEquals(1_000L, settingsRepo.current.sessionStartedAt)
+        assertTrue(intrusionRepo.insertedEvents.isEmpty())
+        assertTrue(alarmService.triggerCalls.isEmpty())
+    }
+
+    @Test
+    fun `inserts event write-first and triggers alarm updating AlarmStatus to TRIGGERED when threshold reached`() =
+        runTest {
+            val operationLog = mutableListOf<String>()
+            val initialSettings = SecuritySettings(
+                protectionEnabled = true,
+                attemptThreshold = 3,
+                alarmEnabled = true,
+                alarmSoundUri = "content://alarm/sound",
+                alarmChannelVersion = 2,
+                sessionFailedAttempts = 2,
+                sessionStartedAt = 1_000L,
+            )
+            val settingsRepo = FakeSettingsRepository(initialSettings, operationLog)
+            val intrusionRepo = FakeIntrusionRepository(operationLog)
+            val adminController = FakeDeviceAdminController(failedAttempts = 3)
+            val alarmService = FakeSecurityAlarmService(operationLog = operationLog)
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = settingsRepo,
+                intrusionRepository = intrusionRepo,
+                adminController = adminController,
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                clock = FakeClock(3_500L),
+                idGenerator = { "evt-write-first-1" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val returnedEvent = result.getOrNull()
+            assertNotNull(returnedEvent)
+            assertEquals("evt-write-first-1", returnedEvent?.id)
+            assertEquals(3_500L, returnedEvent?.timestamp)
+            assertEquals(3, returnedEvent?.failedAttempts)
+            assertNull(returnedEvent?.unlockedAfterTimestamp)
+            assertNull(returnedEvent?.latitude)
+            assertNull(returnedEvent?.longitude)
+            assertNull(returnedEvent?.locationAccuracy)
+            assertNull(returnedEvent?.locationTimestamp)
+            assertNull(returnedEvent?.locationSource)
+            assertNull(returnedEvent?.photoPath)
+            assertEquals(PhotoStatus.NOT_ENABLED, returnedEvent?.photoStatus)
+            assertEquals(AlarmStatus.TRIGGERED, returnedEvent?.alarmStatus)
+            assertEquals(EmailStatus.NOT_CONFIGURED, returnedEvent?.emailStatus)
+
+            assertEquals(
+                listOf(
+                    "recordSessionFailedAttempt(3, 3500)",
+                    "insertEvent(evt-write-first-1, FAILED)",
+                    "triggerSecurityAlarm(evt-write-first-1, 3)",
+                    "updateAlarmStatus(evt-write-first-1, TRIGGERED)",
+                ),
+                operationLog,
+            )
+            assertEquals(AlarmStatus.FAILED, intrusionRepo.insertedEvents.single().alarmStatus)
+            assertEquals(AlarmStatus.TRIGGERED, intrusionRepo.storedEvents["evt-write-first-1"]?.alarmStatus)
+            assertEquals(
+                Triple("evt-write-first-1", 3, initialSettings),
+                alarmService.triggerCalls.single(),
+            )
+        }
+
+    @Test
+    fun `falls back to sessionFailedAttempts + 1 when DevicePolicyManager returns 0 or throws SecurityException`() =
+        runTest {
+            val zeroDpmSettingsRepo = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 2,
+                    sessionStartedAt = 1_000L,
+                ),
+            )
+            val zeroDpmIntrusionRepo = FakeIntrusionRepository()
+            val zeroDpmAlarmService = FakeSecurityAlarmService()
+            val zeroDpmUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = zeroDpmSettingsRepo,
+                intrusionRepository = zeroDpmIntrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 0),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = zeroDpmAlarmService,
+                clock = FakeClock(4_000L),
+                idGenerator = { "evt-fallback-zero" },
+            )
+
+            val zeroResult = zeroDpmUseCase()
+            assertTrue(zeroResult.isSuccess)
+            assertEquals(3, zeroResult.getOrNull()?.failedAttempts)
+            assertEquals(3, zeroDpmSettingsRepo.current.sessionFailedAttempts)
+            assertEquals(1, zeroDpmAlarmService.triggerCalls.size)
+
+            val throwingSettingsRepo = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 2,
+                    sessionStartedAt = 1_000L,
+                ),
+            )
+            val throwingIntrusionRepo = FakeIntrusionRepository()
+            val throwingAlarmService = FakeSecurityAlarmService()
+            val throwingUseCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = throwingSettingsRepo,
+                intrusionRepository = throwingIntrusionRepo,
+                adminController = FakeDeviceAdminController(
+                    onGetFailedAttempts = { throw SecurityException("Admin inactive") },
+                ),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = throwingAlarmService,
+                clock = FakeClock(5_000L),
+                idGenerator = { "evt-fallback-sec" },
+            )
+
+            val throwingResult = throwingUseCase()
+            assertTrue(throwingResult.isSuccess)
+            assertEquals(3, throwingResult.getOrNull()?.failedAttempts)
+            assertEquals(3, throwingSettingsRepo.current.sessionFailedAttempts)
+            assertEquals(1, throwingAlarmService.triggerCalls.size)
+        }
+
+    @Test
+    fun `still persists event with AlarmStatus DISABLED when alarmEnabled is false`() = runTest {
+        val settingsRepo = FakeSettingsRepository(
+            initialSettings = SecuritySettings(
+                protectionEnabled = true,
+                attemptThreshold = 3,
+                alarmEnabled = false,
+                sessionFailedAttempts = 2,
+                sessionStartedAt = 1_000L,
+            ),
+        )
+        val intrusionRepo = FakeIntrusionRepository()
+        val alarmService = FakeSecurityAlarmService()
+        val useCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = settingsRepo,
+            intrusionRepository = intrusionRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 3),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = alarmService,
+            clock = FakeClock(6_000L),
+            idGenerator = { "evt-disabled" },
+        )
+
+        val result = useCase()
+
+        assertTrue(result.isSuccess)
+        val event = result.getOrNull()
+        assertEquals(AlarmStatus.DISABLED, event?.alarmStatus)
+        assertEquals(AlarmStatus.DISABLED, intrusionRepo.storedEvents["evt-disabled"]?.alarmStatus)
+        assertTrue(alarmService.triggerCalls.isEmpty())
+        assertTrue(intrusionRepo.updateStatusCalls.isEmpty())
+    }
+
+    @Test
+    fun `still persists event with AlarmStatus PERMISSION_DENIED when notification permission is missing`() =
+        runTest {
+            val settingsRepo = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 2,
+                    sessionStartedAt = 1_000L,
+                ),
+            )
+            val intrusionRepo = FakeIntrusionRepository()
+            val alarmService = FakeSecurityAlarmService()
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = settingsRepo,
+                intrusionRepository = intrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 3),
+                notificationPermissionChecker = NotificationPermissionChecker { false },
+                securityAlarmService = alarmService,
+                clock = FakeClock(7_000L),
+                idGenerator = { "evt-denied" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val event = result.getOrNull()
+            assertEquals(AlarmStatus.PERMISSION_DENIED, event?.alarmStatus)
+            assertEquals(AlarmStatus.PERMISSION_DENIED, intrusionRepo.storedEvents["evt-denied"]?.alarmStatus)
+            assertTrue(alarmService.triggerCalls.isEmpty())
+            assertTrue(intrusionRepo.updateStatusCalls.isEmpty())
+        }
+
+    @Test
+    fun `still persists event with AlarmStatus FAILED when SecurityAlarmService fails`() = runTest {
+        val failureResultRepo = FakeIntrusionRepository()
+        val failureUseCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 2,
+                    sessionStartedAt = 1_000L,
+                ),
+            ),
+            intrusionRepository = failureResultRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 3),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(
+                triggerResult = Result.failure(DataError.PermissionDenied("android.permission.POST_NOTIFICATIONS")),
+            ),
+            clock = FakeClock(8_000L),
+            idGenerator = { "evt-alarm-failure" },
+        )
+
+        val failureResult = failureUseCase()
+        assertTrue(failureResult.isSuccess)
+        assertEquals(AlarmStatus.FAILED, failureResult.getOrNull()?.alarmStatus)
+        assertEquals(AlarmStatus.FAILED, failureResultRepo.storedEvents["evt-alarm-failure"]?.alarmStatus)
+        assertTrue(failureResultRepo.updateStatusCalls.isEmpty())
+
+        val throwingRepo = FakeIntrusionRepository()
+        val throwingUseCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 2,
+                    sessionStartedAt = 1_000L,
+                ),
+            ),
+            intrusionRepository = throwingRepo,
+            adminController = FakeDeviceAdminController(failedAttempts = 3),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(
+                onTrigger = { throw SecurityException("Blocked") },
+            ),
+            clock = FakeClock(9_000L),
+            idGenerator = { "evt-alarm-throws" },
+        )
+
+        val throwingResult = throwingUseCase()
+        assertTrue(throwingResult.isSuccess)
+        assertEquals(AlarmStatus.FAILED, throwingResult.getOrNull()?.alarmStatus)
+        assertEquals(AlarmStatus.FAILED, throwingRepo.storedEvents["evt-alarm-throws"]?.alarmStatus)
+        assertTrue(throwingRepo.updateStatusCalls.isEmpty())
+    }
+
+    @Test
+    fun `continues persisting new event for attempts above threshold while preserving sessionStartedAt`() =
+        runTest {
+            val settingsRepo = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 3,
+                    alarmEnabled = true,
+                    sessionFailedAttempts = 3,
+                    sessionStartedAt = 1_000L,
+                ),
+            )
+            val intrusionRepo = FakeIntrusionRepository()
+            val alarmService = FakeSecurityAlarmService()
+            val useCase = HandleFailedAuthAttemptUseCase(
+                settingsRepository = settingsRepo,
+                intrusionRepository = intrusionRepo,
+                adminController = FakeDeviceAdminController(failedAttempts = 4),
+                notificationPermissionChecker = NotificationPermissionChecker { true },
+                securityAlarmService = alarmService,
+                clock = FakeClock(4_500L),
+                idGenerator = { "evt-above-threshold" },
+            )
+
+            val result = useCase()
+
+            assertTrue(result.isSuccess)
+            val event = result.getOrNull()
+            assertEquals("evt-above-threshold", event?.id)
+            assertEquals(4, event?.failedAttempts)
+            assertEquals(AlarmStatus.TRIGGERED, event?.alarmStatus)
+            assertEquals(4, settingsRepo.current.sessionFailedAttempts)
+            assertEquals(1_000L, settingsRepo.current.sessionStartedAt)
+            assertEquals(1, alarmService.triggerCalls.size)
+        }
+
+    @Test
+    fun `propagates local error and rethrows CancellationException`() = runTest {
+        val dbError = DataError.Local(message = "Room insert failed")
+        val alarmService = FakeSecurityAlarmService()
+        val failingInsertUseCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                initialSettings = SecuritySettings(
+                    protectionEnabled = true,
+                    attemptThreshold = 1,
+                    alarmEnabled = true,
+                ),
+            ),
+            intrusionRepository = FakeIntrusionRepository(
+                insertResult = Result.failure(dbError),
+            ),
+            adminController = FakeDeviceAdminController(failedAttempts = 1),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = alarmService,
+            clock = FakeClock(1_000L),
+        )
+
+        val failedResult = failingInsertUseCase()
+        assertTrue(failedResult.isFailure)
+        assertEquals(dbError, failedResult.exceptionOrNull())
+        assertTrue(alarmService.triggerCalls.isEmpty())
+
+        val cancellingUseCase = HandleFailedAuthAttemptUseCase(
+            settingsRepository = FakeSettingsRepository(
+                onGetCurrentSettings = { throw CancellationException("cancelled") },
+            ),
+            intrusionRepository = FakeIntrusionRepository(),
+            adminController = FakeDeviceAdminController(),
+            notificationPermissionChecker = NotificationPermissionChecker { true },
+            securityAlarmService = FakeSecurityAlarmService(),
+            clock = FakeClock(1_000L),
+        )
+
+        var rethrown = false
+        try {
+            cancellingUseCase()
+        } catch (_: CancellationException) {
+            rethrown = true
+        }
+        assertTrue(rethrown)
+    }
+
+    private class FakeClock(var now: Long) : Clock {
+        override fun nowMillis(): Long = now
+    }
+
+    private class FakeSettingsRepository(
+        initialSettings: SecuritySettings = SecuritySettings(),
+        private val operationLog: MutableList<String>? = null,
+        private val onGetCurrentSettings: (suspend () -> Result<SecuritySettings>)? = null,
+    ) : SettingsRepository {
+        var current: SecuritySettings = initialSettings
+            private set
+        val recordCalls = mutableListOf<Pair<Int, Long>>()
+        private val state = MutableStateFlow(initialSettings)
+
+        override val settings: Flow<SecuritySettings> = state
+
+        override suspend fun getCurrentSettings(): Result<SecuritySettings> =
+            onGetCurrentSettings?.invoke() ?: Result.success(current)
+
+        override suspend fun setOnboardingCompleted(completed: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setProtectionEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun setAttemptThreshold(threshold: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun setAlarmEnabled(enabled: Boolean): Result<Unit> = Result.success(Unit)
+        override suspend fun updateAlarmSound(soundUri: String?): Result<Int> = Result.success(1)
+        override suspend fun setRetentionDays(days: Int): Result<Unit> = Result.success(Unit)
+
+        override suspend fun recordSessionFailedAttempt(attemptCount: Int, timestamp: Long): Result<Unit> {
+            operationLog?.add("recordSessionFailedAttempt($attemptCount, $timestamp)")
+            recordCalls.add(attemptCount to timestamp)
+            current = current.copy(
+                sessionFailedAttempts = attemptCount,
+                sessionStartedAt = current.sessionStartedAt ?: timestamp,
+            )
+            state.value = current
+            return Result.success(Unit)
+        }
+
+        override suspend fun clearFailedSession(succeededAt: Long): Result<Unit> = Result.success(Unit)
+        override suspend fun resetAll(): Result<Unit> = Result.success(Unit)
+    }
+
+    private class FakeIntrusionRepository(
+        private val operationLog: MutableList<String>? = null,
+        private val insertResult: Result<Unit> = Result.success(Unit),
+    ) : IntrusionRepository {
+        val insertedEvents = mutableListOf<IntrusionEvent>()
+        val updateStatusCalls = mutableListOf<Pair<String, AlarmStatus>>()
+        val storedEvents = linkedMapOf<String, IntrusionEvent>()
+
+        override fun observeEventsBetween(startMillis: Long?, endMillis: Long?): Flow<List<IntrusionEvent>> =
+            MutableStateFlow(emptyList())
+
+        override fun observeEventCount(): Flow<Int> = MutableStateFlow(storedEvents.size)
+        override fun observeLatestEvent(): Flow<IntrusionEvent?> = MutableStateFlow(null)
+        override fun observeEventById(id: String): Flow<IntrusionEvent?> = MutableStateFlow(storedEvents[id])
+
+        override suspend fun insertEvent(event: IntrusionEvent): Result<Unit> {
+            operationLog?.add("insertEvent(${event.id}, ${event.alarmStatus})")
+            if (insertResult.isFailure) {
+                return insertResult
+            }
+            insertedEvents.add(event)
+            storedEvents[event.id] = event
+            return Result.success(Unit)
+        }
+
+        override suspend fun updateAlarmStatus(id: String, alarmStatus: AlarmStatus): Result<Unit> {
+            operationLog?.add("updateAlarmStatus($id, $alarmStatus)")
+            updateStatusCalls.add(id to alarmStatus)
+            val existing = storedEvents[id]
+            if (existing != null) {
+                storedEvents[id] = existing.copy(alarmStatus = alarmStatus)
+            }
+            return Result.success(Unit)
+        }
+
+        override suspend fun markSessionEventsUnlocked(sinceTimestamp: Long, unlockedAt: Long): Result<Unit> =
+            Result.success(Unit)
+
+        override suspend fun getEvidenceFilesForEvent(eventId: String): Result<List<EvidenceFile>> =
+            Result.success(emptyList())
+
+        override suspend fun deleteEvent(id: String): Result<Unit> = Result.success(Unit)
+        override suspend fun deleteExpiredEvents(cutoffMillis: Long): Result<Int> = Result.success(0)
+        override suspend fun deleteAllEvents(): Result<Unit> = Result.success(Unit)
+    }
+
+    private class FakeDeviceAdminController(
+        var failedAttempts: Int = 0,
+        private val onGetFailedAttempts: (() -> Int)? = null,
+    ) : DeviceAdminController {
+        var failedAttemptsCalls = 0
+
+        override fun isDeviceAdminSupported(): Boolean = true
+        override fun isDeviceAdminActive(): Boolean = true
+        override fun isLockScreenSecure(): Boolean = true
+
+        override fun getCurrentFailedPasswordAttempts(): Int {
+            failedAttemptsCalls++
+            return onGetFailedAttempts?.invoke() ?: failedAttempts
+        }
+
+        override fun createActivateAdminIntent(explanation: CharSequence): Intent = Intent()
+        override fun removeActiveAdmin(): Boolean = true
+    }
+
+    private class FakeSecurityAlarmService(
+        private val triggerResult: Result<Unit> = Result.success(Unit),
+        private val onTrigger: (() -> Result<Unit>)? = null,
+        private val operationLog: MutableList<String>? = null,
+    ) : SecurityAlarmService {
+        val triggerCalls = mutableListOf<Triple<String, Int, SecuritySettings>>()
+
+        override fun triggerSecurityAlarm(
+            eventId: String,
+            failedAttempts: Int,
+            settings: SecuritySettings,
+        ): Result<Unit> {
+            operationLog?.add("triggerSecurityAlarm($eventId, $failedAttempts)")
+            triggerCalls.add(Triple(eventId, failedAttempts, settings))
+            return onTrigger?.invoke() ?: triggerResult
+        }
+
+        override fun triggerTestAlarm(settings: SecuritySettings): Result<Unit> = Result.success(Unit)
+        override fun cancelAllAlarms() = Unit
+    }
+}

@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">X-Guard</string>
+    <string name="app_subtitle">Keamanan Perangkat Lokal</string>
+
+    <!-- Notifications (Existing) -->
+    <string name="notification_channel_alarm_name">Alarm Keamanan X-Guard</string>
+    <string name="notification_channel_alarm_description">Peringatan lokal ketika percobaan autentikasi gagal mencapai batas yang ditentukan.</string>
+    <string name="notification_alarm_public_title">Peringatan Keamanan X-Guard</string>
+    <plurals name="notification_alarm_security_body">
+        <item quantity="one">Terdeteksi %1$d percobaan autentikasi gagal pada perangkat ini.</item>
+        <item quantity="other">Terdeteksi %1$d percobaan autentikasi gagal pada perangkat ini.</item>
+    </plurals>
+    <string name="notification_alarm_test_title">Uji Alarm Keamanan X-Guard</string>
+    <string name="notification_alarm_test_body">Ini adalah notifikasi uji untuk memastikan saluran alarm keamanan X-Guard berfungsi.</string>
+
+    <!-- Device Admin -->
+    <string name="device_admin_activation_explanation">X-Guard hanya meminta izin WATCH_LOGIN untuk mendeteksi percobaan autentikasi layar kunci yang gagal. Data disimpan secara lokal di perangkat ini.</string>
+
+    <!-- Disclosures (AFU, 4-digit/4-dot, Non-biometric) -->
+    <string name="disclosure_section_title">Informasi Perlindungan</string>
+    <string name="disclosure_afu">Buka kunci perangkat minimal satu kali setelah restart agar perlindungan X-Guard aktif kembali.</string>
+    <string name="disclosure_min_input">Android hanya melaporkan kegagalan PIN, sandi, atau pola minimal 4 digit atau 4 titik pola.</string>
+    <string name="disclosure_non_biometric">Kegagalan pemindaian sidik jari atau wajah (biometrik) tidak memicu callback keamanan Android.</string>
+    <string name="disclosure_local_first">Seluruh catatan kejadian disimpan secara lokal di perangkat tanpa akun, cloud, atau pelacakan tersembunyi.</string>
+
+    <!-- Readiness Checklist -->
+    <string name="readiness_section_title">Kesiapan Perangkat</string>
+    <string name="readiness_item_device_admin">Device Administrator</string>
+    <string name="readiness_item_lock_screen">Kunci Layar Aman</string>
+    <string name="readiness_item_notifications">Izin Notifikasi Alarm</string>
+    <string name="readiness_status_active">Aktif</string>
+    <string name="readiness_status_inactive">Belum aktif</string>
+    <string name="readiness_status_unsupported">Tidak didukung perangkat</string>
+    <string name="readiness_status_lock_secure">PIN / Pola / Sandi aktif</string>
+    <string name="readiness_status_lock_insecure">Belum diatur (min. 4 digit/titik)</string>
+    <string name="readiness_status_notification_granted">Diizinkan</string>
+    <string name="readiness_status_notification_denied">Belum diizinkan</string>
+    <string name="readiness_status_notification_optional">Tidak aktif (alarm dimatikan)</string>
+    <string name="readiness_action_activate">Aktifkan</string>
+    <string name="readiness_action_configure">Atur</string>
+    <string name="readiness_action_allow">Izinkan</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_step_indicator">Langkah %1$d dari %2$d</string>
+    <string name="onboarding_step_1_title">Cara Kerja &amp; Persetujuan Privasi</string>
+    <string name="onboarding_step_1_body">X-Guard memantau percobaan autentikasi gagal pada layar kunci secara lokal dan transparan di atas kunci layar bawaan Android.</string>
+    <string name="onboarding_consent_label">Saya memahami batasan sistem di atas dan menyetujui penyimpanan catatan kejadian secara lokal di perangkat ini.</string>
+    <string name="onboarding_step_2_title">Aktifkan Device Administrator</string>
+    <string name="onboarding_step_2_body">Diperlukan agar Android mengirim pemberitahuan saat autentikasi layar kunci gagal. X-Guard hanya memakai kebijakan WATCH_LOGIN tanpa izin hapus data atau kunci paksa.</string>
+    <string name="onboarding_action_request_admin">Aktifkan Device Admin</string>
+    <string name="onboarding_step_2_unsupported">Perangkat ini tidak menyediakan fitur Device Administrator sehingga pemantauan layar kunci tidak tersedia.</string>
+    <string name="onboarding_step_2_lockscreen_warning">Kunci layar aman (PIN, pola, atau sandi) belum aktif. Atur kunci layar di pengaturan perangkat agar deteksi dapat bekerja.</string>
+    <string name="onboarding_step_3_title">Notifikasi &amp; Uji Alarm</string>
+    <string name="onboarding_step_3_body">Berikan izin notifikasi agar X-Guard dapat menampilkan peringatan keamanan lokal saat batas kegagalan tercapai. Anda dapat melewati langkah ini dan mengaktifkannya nanti di Pengaturan.</string>
+    <string name="onboarding_action_request_notification">Izinkan Notifikasi</string>
+    <string name="onboarding_action_test_alarm">Uji Alarm</string>
+    <string name="onboarding_skip_warning">Jika izin notifikasi dilewati atau ditolak, alarm keamanan tidak dapat berbunyi atau muncul sampai izin diberikan.</string>
+    <string name="onboarding_feedback_test_sent">Notifikasi uji alarm berhasil dikirim.</string>
+    <string name="onboarding_feedback_permission_required">Izin notifikasi belum diberikan. Berikan izin terlebih dahulu untuk menguji alarm.</string>
+    <string name="onboarding_feedback_alarm_failed">Gagal mengirim notifikasi uji alarm. Periksa pengaturan notifikasi perangkat.</string>
+    <string name="onboarding_feedback_save_failed">Gagal menyimpan pengaturan awal. Silakan coba lagi.</string>
+    <string name="onboarding_step_4_title">Kesiapan &amp; Aktivasi</string>
+    <string name="onboarding_step_4_body">Periksa ringkasan kesiapan perangkat sebelum masuk ke Dashboard. Anda dapat langsung mengaktifkan perlindungan atau masuk tanpa mengaktifkannya terlebih dahulu.</string>
+    <string name="onboarding_action_back">Kembali</string>
+    <string name="onboarding_action_next">Lanjut</string>
+    <string name="onboarding_action_enable_and_finish">Aktifkan Perlindungan &amp; Masuk Dashboard</string>
+    <string name="onboarding_action_skip_and_finish">Masuk Tanpa Mengaktifkan</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_logo_content_description">Logo perisai X-Guard</string>
+    <string name="dashboard_status_armed_title">Perlindungan Aktif</string>
+    <string name="dashboard_status_armed_body">X-Guard memantau percobaan autentikasi gagal pada layar kunci (ambang batas: %1$d kali).</string>
+    <string name="dashboard_status_disabled_title">Perlindungan Nonaktif</string>
+    <string name="dashboard_status_disabled_body">Pemantauan layar kunci saat ini dimatikan. Aktifkan perlindungan untuk mulai mencatat percobaan autentikasi gagal.</string>
+    <string name="dashboard_status_attention_title">Perlu Perhatian</string>
+    <string name="dashboard_status_attention_body">Beberapa prasyarat perlindungan memerlukan tindakan agar pemantauan berjalan penuh.</string>
+    <string name="dashboard_action_enable_protection">Aktifkan Perlindungan</string>
+    <string name="dashboard_action_disable_protection">Nonaktifkan Perlindungan</string>
+    <string name="dashboard_fix_admin_unsupported">Perangkat tidak mendukung Device Administrator.</string>
+    <string name="dashboard_fix_admin_inactive">Perbaiki Device Admin</string>
+    <string name="dashboard_fix_lock_screen">Atur Kunci Layar</string>
+    <string name="dashboard_fix_notification">Izinkan Notifikasi</string>
+    <string name="dashboard_metrics_section_title">Ringkasan Kejadian</string>
+    <string name="dashboard_total_events_label">Total Kejadian</string>
+    <string name="dashboard_latest_event_label">Kejadian Terakhir</string>
+    <string name="dashboard_latest_event_empty_title">Belum ada kejadian</string>
+    <string name="dashboard_latest_event_empty_body">Belum ada percobaan autentikasi gagal yang tercatat.</string>
+    <plurals name="dashboard_failed_attempts_count">
+        <item quantity="one">%1$d percobaan autentikasi gagal</item>
+        <item quantity="other">%1$d percobaan autentikasi gagal</item>
+    </plurals>
+    <string name="dashboard_break_in_note">Perangkat berhasil dibuka pukul %1$s setelah percobaan gagal ini</string>
+    <string name="dashboard_alarm_status_triggered">Alarm dipicu</string>
+    <string name="dashboard_alarm_status_disabled">Alarm nonaktif</string>
+    <string name="dashboard_alarm_status_permission_denied">Izin notifikasi ditolak</string>
+    <string name="dashboard_alarm_status_failed">Alarm gagal</string>
+
+    <!-- History -->
+    <string name="history_screen_title">Riwayat Kejadian</string>
+    <string name="history_screen_subtitle">Catatan kronologis percobaan autentikasi layar kunci yang gagal.</string>
+    <string name="history_filter_all">Semua</string>
+    <string name="history_filter_today">Hari Ini</string>
+    <string name="history_filter_7_days">7 Hari</string>
+    <string name="history_filter_30_days">30 Hari</string>
+    <string name="history_filter_custom">Pilih Tanggal</string>
+    <string name="history_filter_custom_active">Rentang terpilih: %1$s – %2$s</string>
+    <string name="history_date_picker_title">Pilih Rentang Tanggal</string>
+    <string name="history_date_picker_confirm">Terapkan</string>
+    <string name="history_date_picker_cancel">Batal</string>
+    <string name="history_empty_title">Belum ada kejadian tercatat</string>
+    <string name="history_empty_body">Percobaan autentikasi layar kunci yang gagal akan muncul di sini saat perlindungan aktif.</string>
+    <string name="history_empty_filtered_title">Tidak ada kejadian pada rentang ini</string>
+    <string name="history_empty_filtered_body">Tidak ditemukan catatan pada filter tanggal yang dipilih.</string>
+    <string name="history_empty_reset_filter">Tampilkan Semua</string>
+    <string name="history_break_in_badge">Break-in • Dibuka pukul %1$s setelah gagal</string>
+    <string name="history_p0_modules_note">Foto &amp; Lokasi: Nonaktif (P0)</string>
+    <string name="history_loading">Memuat riwayat kejadian…</string>
+
+    <!-- Event Detail -->
+    <string name="event_detail_title">Detail Kejadian</string>
+    <string name="event_detail_back_content_description">Kembali</string>
+    <string name="event_detail_summary_heading">Ringkasan Kejadian</string>
+    <string name="event_detail_timestamp_label">Waktu Kejadian</string>
+    <string name="event_detail_failed_attempts_label">Jumlah Kegagalan</string>
+    <string name="event_detail_alarm_status_label">Status Alarm</string>
+    <string name="event_detail_neutral_note">Catatan ini merekam percobaan autentikasi layar kunci yang gagal sesuai ambang batas yang dikonfigurasi, tanpa menyimpulkan identitas pengguna atau penyusup.</string>
+    <string name="event_detail_break_in_title">Indikator Break-in</string>
+    <string name="event_detail_break_in_body">Perangkat berhasil dibuka pukul %1$s setelah percobaan autentikasi gagal pada sesi yang sama.</string>
+    <string name="event_detail_modules_heading">Status Modul Tambahan (P0)</string>
+    <string name="event_detail_photo_label">Foto Penyusup</string>
+    <string name="event_detail_photo_not_enabled">Tidak aktif di versi P0</string>
+    <string name="event_detail_photo_unavailable">Tidak tersedia</string>
+    <string name="event_detail_photo_captured">Tersimpan secara lokal</string>
+    <string name="event_detail_photo_failed">Gagal mengambil foto</string>
+    <string name="event_detail_location_label">Lokasi Perangkat</string>
+    <string name="event_detail_location_not_enabled">Tidak aktif di versi P0</string>
+    <string name="event_detail_location_coordinates">%1$.5f, %2$.5f</string>
+    <string name="event_detail_email_label">Notifikasi Email</string>
+    <string name="event_detail_email_not_configured">Belum dikonfigurasi — hadir di P1</string>
+    <string name="event_detail_email_pending">Menunggu pengiriman</string>
+    <string name="event_detail_email_sent">Terkirim</string>
+    <string name="event_detail_email_failed">Gagal mengirim</string>
+    <string name="event_detail_evidence_files_heading">File Bukti Lokal</string>
+    <string name="event_detail_action_delete">Hapus Kejadian</string>
+    <string name="event_detail_delete_dialog_title">Hapus Kejadian Ini?</string>
+    <string name="event_detail_delete_dialog_body">Catatan kejadian ini akan dihapus permanen dari penyimpanan lokal perangkat.</string>
+    <string name="event_detail_delete_dialog_confirm">Hapus</string>
+    <string name="event_detail_delete_dialog_cancel">Batal</string>
+    <string name="event_detail_not_found_title">Kejadian tidak ditemukan</string>
+    <string name="event_detail_not_found_body">Catatan kejadian ini mungkin sudah dihapus atau tidak lagi tersedia.</string>
+    <string name="event_detail_loading">Memuat detail kejadian…</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_section_protection">Perlindungan</string>
+    <string name="settings_protection_toggle_title">Aktifkan Perlindungan</string>
+    <string name="settings_protection_toggle_body">Pantau percobaan autentikasi gagal pada layar kunci secara lokal.</string>
+    <string name="settings_threshold_title">Ambang Batas Kegagalan</string>
+    <plurals name="settings_threshold_value">
+        <item quantity="one">%1$d kali percobaan gagal</item>
+        <item quantity="other">%1$d kali percobaan gagal</item>
+    </plurals>
+    <string name="settings_threshold_decrease_cd">Kurangi ambang batas</string>
+    <string name="settings_threshold_increase_cd">Tambah ambang batas</string>
+    <string name="settings_admin_deactivate_button">Nonaktifkan Device Admin (Siapkan Uninstall)</string>
+    <string name="settings_admin_deactivate_dialog_title">Nonaktifkan Device Administrator?</string>
+    <string name="settings_admin_deactivate_dialog_body">Device Administrator harus dinonaktifkan sebelum X-Guard dapat di-uninstall. Setelah dinonaktifkan, pemantauan layar kunci akan berhenti sampai diaktifkan kembali.</string>
+    <string name="settings_admin_deactivate_confirm">Nonaktifkan</string>
+    <string name="settings_admin_deactivate_cancel">Batal</string>
+    <string name="settings_section_evidence">Bukti &amp; Retensi</string>
+    <string name="settings_retention_title">Masa Simpan Otomatis</string>
+    <string name="settings_retention_body">Kejadian yang lebih lama dari masa simpan akan dibersihkan otomatis setiap hari.</string>
+    <string name="settings_retention_7_days">7 Hari</string>
+    <string name="settings_retention_30_days">30 Hari</string>
+    <string name="settings_retention_90_days">90 Hari</string>
+    <string name="settings_p1_camera_title">Foto Penyusup (Kamera)</string>
+    <string name="settings_p1_location_title">Pelacakan Lokasi</string>
+    <string name="settings_p1_coming_soon">Hadir di iterasi P1 (belum aktif di P0)</string>
+    <string name="settings_section_alerts">Peringatan &amp; Alarm</string>
+    <string name="settings_alarm_toggle_title">Aktifkan Alarm Keamanan</string>
+    <string name="settings_alarm_toggle_body">Bunyikan notifikasi berprioritas tinggi saat ambang batas tercapai.</string>
+    <string name="settings_alarm_sound_title">Nada Alarm</string>
+    <string name="settings_alarm_sound_default">Nada notifikasi default sistem</string>
+    <string name="settings_alarm_sound_silent">Hening (tanpa suara)</string>
+    <string name="settings_alarm_sound_custom">Nada alarm pilihan khusus</string>
+    <string name="settings_alarm_sound_picker_title">Pilih Nada Alarm X-Guard</string>
+    <string name="settings_action_test_alarm">Uji Alarm</string>
+    <string name="settings_action_channel_settings">Pengaturan Saluran Notifikasi</string>
+    <string name="settings_notification_permission_title">Izin Notifikasi (POST_NOTIFICATIONS)</string>
+    <string name="settings_action_request_notification">Izinkan Notifikasi</string>
+    <string name="settings_section_privacy">Privasi &amp; Data</string>
+    <string name="settings_storage_note">Lokasi penyimpanan privat aplikasi: database xguard.db, preferensi xguard_settings.preferences_pb, dan direktori evidence/.</string>
+    <string name="settings_action_delete_all">Hapus Semua Data</string>
+    <string name="settings_delete_all_dialog_title">Hapus Semua Data?</string>
+    <string name="settings_delete_all_dialog_body">Seluruh riwayat kejadian, file bukti, dan pengaturan akan dihapus permanen. Izin Device Administrator juga akan dinonaktifkan secara otomatis agar aplikasi kembali ke kondisi awal.</string>
+    <string name="settings_delete_all_confirm">Ya, Hapus Semua</string>
+    <string name="settings_delete_all_cancel">Batal</string>
+    <string name="settings_feedback_admin_deactivated">Device Administrator telah dinonaktifkan. Aplikasi kini siap di-uninstall jika diperlukan.</string>
+    <string name="settings_feedback_admin_deactivate_failed">Device Administrator sudah tidak aktif atau tidak dapat dinonaktifkan.</string>
+    <string name="settings_feedback_alarm_sound_updated">Nada alarm dan saluran notifikasi berhasil diperbarui.</string>
+
+    <!-- Navigation & General Feedback -->
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_settings">Pengaturan</string>
+    <string name="dashboard_feedback_save_failed">Gagal menyimpan pengaturan perlindungan. Silakan coba lagi.</string>
+    <string name="event_detail_feedback_delete_failed">Gagal menghapus catatan kejadian. Silakan coba lagi.</string>
+</resources>
